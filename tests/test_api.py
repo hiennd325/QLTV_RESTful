@@ -18,12 +18,36 @@ class TestLibraryAPI(unittest.TestCase):
         cls.admin_token = res.json()["access_token"]
         cls.admin_headers = {"Authorization": f"Bearer {cls.admin_token}"}
 
-        # Đăng nhập lấy staff token
+        cls._temp_staff_id = None
+
+        # Đăng nhập lấy staff token; nếu tài khoản staff mặc định không khả dụng thì tạo user test tạm thời
         res_s = cls.client.post("/api/auth/login", json={"username": "staff", "password": "staff123"})
         if res_s.status_code != 200:
-            raise RuntimeError(f"Staff login failed: {res_s.text}")
+            staff_username = "test_staff_api"
+            staff_password = "staff123"
+            r_create = cls.client.post(
+                "/api/users",
+                json={
+                    "username": staff_username,
+                    "password": staff_password,
+                    "full_name": "Test Staff API",
+                    "role": "staff",
+                },
+                headers=cls.admin_headers,
+            )
+            if r_create.status_code != 201:
+                raise RuntimeError(f"Create temp staff failed: {r_create.text}")
+            cls._temp_staff_id = r_create.json()["data"]["user_id"]
+            res_s = cls.client.post("/api/auth/login", json={"username": staff_username, "password": staff_password})
+            if res_s.status_code != 200:
+                raise RuntimeError(f"Staff login failed: {res_s.text}")
         cls.staff_token = res_s.json()["access_token"]
         cls.staff_headers = {"Authorization": f"Bearer {cls.staff_token}"}
+
+    @classmethod
+    def tearDownClass(cls):
+        if getattr(cls, "_temp_staff_id", None) is not None:
+            cls.client.delete(f"/api/users/{cls._temp_staff_id}", headers=cls.admin_headers)
 
     def test_01_root_and_health(self):
         r = self.client.get("/")
