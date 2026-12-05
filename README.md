@@ -6,13 +6,13 @@ Dự án chuyển đổi toàn diện hệ thống Quản lý Thư viện sang m
 
 ## 🚀 Tính Năng Chính (Full Features)
 
-- **Authentication & RBAC**: Đăng nhập qua JWT/Bearer Token, phân quyền Admin / Staff, tự động bảo vệ tài khoản admin duy nhất và chặn xóa chính mình.
-- **Quản Lý Sách (Books)**: CRUD sách, tìm kiếm theo từ khóa/mã, cập nhật tồn kho tự động, thống kê tồn kho (`/api/books/stats/inventory`).
+- **Authentication & RBAC**: Đăng nhập qua HMAC-SHA256 Bearer Token, phân quyền Admin / Staff, tự động bảo vệ tài khoản admin duy nhất và chặn xóa chính mình.
+- **Quản Lý Sách (Books)**: CRUD sách, tìm kiếm theo từ khóa/mã, cập nhật tồn kho tự động, thống kê tồn kho (`/api/books/stats/inventory`), upload ảnh bìa sách (phục vụ tĩnh qua `/uploads`).
 - **Quản Lý Thể Loại (Categories)**: CRUD thể loại, đồng bộ tên thể loại trong toàn bộ sách liên quan, bảo vệ không cho xóa thể loại nếu còn sách.
 - **Quản Lý Độc Giả (Members)**: CRUD bạn đọc, tự động đếm số sách đang mượn (`active_borrows`).
-- **Quy Trình Mượn / Trả (Borrows)**: Ghi nhận mượn sách, tự động trừ số lượng sách sẵn có, ghi nhận trả sách, tính số ngày quá hạn và tiền phạt theo ngày (`fine_per_day`).
+- **Quy Trình Mượn / Trả (Borrows)**: Ghi nhận mượn sách, tự động trừ số lượng sách sẵn có, gia hạn phiếu mượn (`POST /api/borrows/{borrow_id}/renew`), ghi nhận trả sách, tính số ngày quá hạn và tiền phạt theo ngày (`fine_per_day`).
 - **Cảnh Báo Quá Hạn & Gửi Email (Overdue)**: Danh sách phiếu mượn quá hạn, tiền phạt tích lũy, gửi email nhắc nhở đơn lẻ hoặc hàng loạt qua SMTP (chạy ngầm bất đồng bộ Background Tasks).
-- **Dashboard & Báo Cáo (Dashboard & Reports)**: Tổng quan số liệu tức thời, danh sách mượn gần nhất, KPIs, Top sách và Top thể loại được mượn nhiều nhất.
+- **Dashboard & Báo Cáo (Dashboard & Reports)**: Tổng quan số liệu tức thời, danh sách mượn gần nhất, KPIs, Top sách và Top thể loại được mượn nhiều nhất, xuất báo cáo Excel/PDF (`GET /api/reports/export/excel`, `GET /api/reports/export/pdf`).
 - **Tài Liệu API Trực Quan**: Tự động sinh Swagger UI (`/docs`) và ReDoc (`/redoc`).
 
 ---
@@ -26,15 +26,22 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. Cấu hình CSDL (`.env`):
-Kiểm tra thông tin MySQL trong file `.env` (mặc định trỏ tới `library_db`):
+### 2. Cấu hình CSDL & Hệ thống (`.env`):
+Sao chép `.env.example` thành `.env` (nếu chưa có) và điều chỉnh thông số. Giá trị mặc định trong `config.py`:
 ```env
 DB_HOST=localhost
 DB_PORT=3306
 DB_USER=root
-DB_PASSWORD=Admin123
+DB_PASSWORD=""
 DB_NAME=library_db
 FINE_PER_DAY=5000
+
+SMTP_SERVER=smtp.gmail.com
+SMTP_PORT=587
+SMTP_EMAIL=example@gmail.com
+SMTP_PASSWORD=""
+
+API_BASE_URL=http://127.0.0.1:8080
 ```
 
 ### 3. Khởi tạo dữ liệu mẫu (Tùy chọn):
@@ -86,6 +93,12 @@ python -m unittest discover tests
 
 ## 📋 Danh Sách Endpoint RESTful API
 
+### 🌐 Hệ Thống (General)
+| Phương thức | Endpoint | Mô tả | Quyền |
+|---|---|---|---|
+| `GET` | `/` | Thông tin API & đường dẫn tài liệu | Public |
+| `GET` | `/health` | Kiểm tra trạng thái API và kết nối MySQL | Public |
+
 ### 🔐 Xác Thực (Auth)
 | Phương thức | Endpoint | Mô tả | Quyền |
 |---|---|---|---|
@@ -110,6 +123,8 @@ python -m unittest discover tests
 | `GET` | `/api/books/{id}` | Chi tiết sách | Đã đăng nhập |
 | `POST` | `/api/books` | Thêm sách mới | Đã đăng nhập |
 | `PUT` | `/api/books/{id}` | Cập nhật thông tin sách | Đã đăng nhập |
+| `POST` | `/api/books/upload-cover` | Tải lên ảnh bìa sách | Đã đăng nhập |
+| `POST` | `/api/books/{book_id}/cover` | Tải lên và gắn ảnh bìa cho sách | Đã đăng nhập |
 | `DELETE` | `/api/books/{id}` | Xóa sách | Đã đăng nhập |
 
 ### 🏷️ Thể Loại (Categories)
@@ -134,7 +149,10 @@ python -m unittest discover tests
 | Phương thức | Endpoint | Mô tả | Quyền |
 |---|---|---|---|
 | `GET` | `/api/borrows` | Danh sách phiếu mượn kèm trạng thái | Đã đăng nhập |
+| `GET` | `/api/borrows/book/{book_id}` | Lịch sử mượn theo sách | Đã đăng nhập |
+| `GET` | `/api/borrows/member/{member_id}` | Lịch sử mượn theo độc giả | Đã đăng nhập |
 | `POST` | `/api/borrows` | Tạo phiếu mượn sách mới | Đã đăng nhập |
+| `POST` | `/api/borrows/{borrow_id}/renew` | Gia hạn phiếu mượn | Đã đăng nhập |
 | `POST` | `/api/borrows/{id}/return` | Trả sách, tính phạt quá hạn | Đã đăng nhập |
 
 ### ⏰ Quá Hạn & Email (Overdue)
@@ -149,6 +167,8 @@ python -m unittest discover tests
 |---|---|---|---|
 | `GET` | `/api/dashboard` | Thống kê số lượng & giao dịch gần nhất | Đã đăng nhập |
 | `GET` | `/api/reports` | KPIs, Top 10 sách & Top 10 thể loại | Đã đăng nhập |
+| `GET` | `/api/reports/export/excel` | Xuất báo cáo thống kê ra file Excel (`.xlsx`) | Đã đăng nhập |
+| `GET` | `/api/reports/export/pdf` | Xuất báo cáo kho sách ra file PDF (`.pdf`) | Đã đăng nhập |
 
 ---
 
@@ -159,7 +179,7 @@ new_python/
 ├── backend/                  # Toàn bộ mã nguồn RESTful API (FastAPI)
 │   ├── models/               # Business models truy vấn MySQL
 │   ├── routers/              # Các RESTful API router theo tài nguyên
-│   ├── auth_token.py         # Xử lý JWT / HMAC token & Password hash
+│   ├── auth_token.py         # HMAC-SHA256 token (create_token, verify_token)
 │   ├── database.py           # Kết nối & quản lý MySQL connection
 │   ├── dependencies.py       # FastAPI dependency injection (DB, Auth, RBAC)
 │   ├── mailer.py             # Dịch vụ gửi email thông báo / quá hạn
@@ -168,10 +188,13 @@ new_python/
 │
 ├── client/                   # Toàn bộ ứng dụng Desktop GUI (CustomTkinter)
 │   ├── views/                # Các view / màn hình giao diện người dùng
-│   ├── api_client.py         # HTTP client & API Controllers kết nối Backend
+│   ├── api_client.py         # HTTP client, _BaseController & API Controllers kết nối Backend
 │   ├── theme.py              # Bảng màu Neon Purple & Slate theme
-│   ├── widgets.py            # Custom UI components (Bảng dữ liệu, Thanh tìm kiếm, ...)
+│   ├── widgets.py            # Custom UI components & helpers (make_button, build_treeview, ...)
 │   └── main.py               # Giao diện chính ModernLibraryApp entrypoint
+│
+├── uploads/                  # Thư mục lưu tệp tĩnh (mount tại /uploads)
+│   └── covers/               # Ảnh bìa sách tải lên
 │
 ├── scripts/                  # Bộ tiện ích khởi tạo và quản lý dữ liệu CSDL
 │   ├── schema.sql            # Cấu trúc bảng MySQL
@@ -185,6 +208,7 @@ new_python/
 ├── app.py                    # File điều phối khởi chạy tổng thể (GUI / Server / Test)
 ├── config.py                 # Tiện ích đọc cấu hình từ .env
 ├── requirements.txt          # Danh sách thư viện Python phụ thuộc
+├── .env.example              # Mẫu cấu hình biến môi trường
 └── .env                      # File cấu hình biến môi trường
 ```
 

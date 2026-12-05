@@ -1,12 +1,7 @@
-"""
-Pydantic Schemas cho RESTful API Thư Viện
-"""
 from typing import Optional, List
-from datetime import date
 from pydantic import BaseModel, Field
 
 
-# ==================== Auth & User ====================
 class LoginRequest(BaseModel):
     username: str
     password: str
@@ -39,22 +34,19 @@ class UserLockRequest(BaseModel):
     is_locked: bool
 
 
-# ==================== Category ====================
-class CategoryResponse(BaseModel):
-    id: int
-    name: str
-    book_count: Optional[int] = 0
-
-
 class CategoryCreate(BaseModel):
     name: str
 
 
-class CategoryUpdate(BaseModel):
-    name: str
+class CategoryUpdate(CategoryCreate):
+    pass
 
 
-# ==================== Book ====================
+class CategoryResponse(CategoryCreate):
+    id: int
+    book_count: Optional[int] = 0
+
+
 class BookResponse(BaseModel):
     id: int
     title: str
@@ -73,12 +65,8 @@ class BookCreate(BaseModel):
     cover_image: Optional[str] = None
 
 
-class BookUpdate(BaseModel):
-    title: str
-    author: str = ""
-    category: str
-    total: int = Field(gt=0)
-    cover_image: Optional[str] = None
+class BookUpdate(BookCreate):
+    pass
 
 
 class InventoryStats(BaseModel):
@@ -88,7 +76,6 @@ class InventoryStats(BaseModel):
     books_borrowed: int
 
 
-# ==================== Member ====================
 class MemberResponse(BaseModel):
     id: int
     name: str
@@ -103,7 +90,6 @@ class MemberCreate(BaseModel):
     phone: str = ""
 
 
-# ==================== Borrow ====================
 class BorrowResponse(BaseModel):
     id: int
     book_id: Optional[int] = None
@@ -137,7 +123,6 @@ class ReturnResponse(BaseModel):
     message: str
 
 
-# ==================== Overdue ====================
 class OverdueItem(BaseModel):
     id: int
     name: str
@@ -162,7 +147,6 @@ class EmailReminderRequest(BaseModel):
     fine: Optional[int] = None
 
 
-# ==================== Dashboard & Reports ====================
 class RecentBorrowItem(BaseModel):
     id: int
     member_name: str
@@ -173,11 +157,7 @@ class RecentBorrowItem(BaseModel):
     display_status: str
 
 
-class DashboardResponse(BaseModel):
-    books_count: int
-    books_total: int
-    books_available: int
-    books_borrowed: int
+class DashboardResponse(InventoryStats):
     members_count: int
     borrows_count: int
     recent_borrows: List[RecentBorrowItem]
@@ -206,7 +186,6 @@ class ReportResponse(BaseModel):
     top_categories: List[TopCategoryItem]
 
 
-# ==================== Generic Response ====================
 class MessageResponse(BaseModel):
     success: bool
     message: str

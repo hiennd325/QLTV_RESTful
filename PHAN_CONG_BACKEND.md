@@ -1,5 +1,4 @@
 # PHÂN CÔNG CÔNG VIỆC BACKEND LIBMASTER CHO 6 THÀNH VIÊN
-*(Đã loại bỏ tính năng gửi email theo yêu cầu)*
 
 > **Dự án**: LibMaster RESTful API Server (FastAPI + MySQL + Pydantic v2)  
 > **Nguyên tắc phân chia**: Mỗi thành viên phụ trách trọn vẹn 1 phân hệ nghiệp vụ độc lập tương ứng với 1 bảng CSDL chính (riêng thành viên 6 phụ trách tổng hợp, báo cáo và kiểm thử toàn hệ thống). Đảm bảo không bị chồng chéo code khi làm việc nhóm qua Git.
@@ -13,8 +12,8 @@
 | **1** | **Thành viên 1** | **Xác thực, Phân quyền & Quản lý Tài khoản (Auth & Users)** | `backend/routers/auth.py`<br>`backend/routers/users.py`<br>`backend/auth_token.py`<br>`backend/dependencies.py`<br>`backend/models/user.py` | `users` | ⭐⭐⭐⭐ |
 | **2** | **Thành viên 2** | **Quản lý Kho Sách & Tồn Kho (Books & Inventory)** | `backend/routers/books.py`<br>`backend/models/book.py` | `books` | ⭐⭐⭐ |
 | **3** | **Thành viên 3** | **Quản lý Thể Loại Sách & Đồng Bộ Danh Mục (Categories)** | `backend/routers/categories.py`<br>`backend/models/category.py` | `categories`<br>*(liên kết `books`)* | ⭐⭐⭐ |
-| **4** | **Thành viên 4** | **Quản lý Độc Giả & Hồ Sơ Bạn Đọc (Members)** | `backend/routers/members.py`<br>`backend/models/member.py` | `members`<br>*(kiểm tra `borrows`)* | ⭐⭐⭐ |
-| **5** | **Thành viên 5** | **Mượn - Trả Sách, Xử Lý Quá Hạn & Tiền Phạt (Borrows & Overdue)** *(Không dùng Email)* | `backend/routers/borrows.py`<br>`backend/routers/overdue.py`<br>`backend/models/borrow.py` | `borrows`<br>*(liên kết `books`, `members`)* | ⭐⭐⭐⭐⭐ |
+| **4** | **Thành viên 4** | **Quản lý Độc Giả & Hồ Sơ Bạn Đọc (Members)** | `backend/routers/members.py`<br>`backend/models/member.py` | `members`<br>*(liên kết `borrows`)* | ⭐⭐⭐ |
+| **5** | **Thành viên 5** | **Mượn - Trả Sách, Xử Lý Quá Hạn, Tiền Phạt & Email Nhắc Nhở (Borrows & Overdue)** | `backend/routers/borrows.py`<br>`backend/routers/overdue.py`<br>`backend/models/borrow.py`<br>`backend/mailer.py` | `borrows`<br>*(liên kết `books`, `members`)* | ⭐⭐⭐⭐⭐ |
 | **6** | **Thành viên 6** | **Dashboard, Thống Kê Báo Cáo & Kiểm Thử Tự Động (Reports & Testing)** | `backend/routers/dashboard.py`<br>`backend/routers/reports.py`<br>`backend/models/report.py`<br>`backend/database.py`<br>`backend/main.py`<br>`tests/test_api.py` | Tất cả các bảng | ⭐⭐⭐⭐ |
 
 ---
@@ -40,14 +39,14 @@
 [routers/auth.py] ──> [models/user.py] (Tìm user theo username)
    │                      │
    │  2. So khớp hash     ▼
-   ├──────────────── [auth_token.py: verify_password]
+   ├──────────────── [models/user.py: UserModel.hash_password]
    │  3. Tạo Bearer Token
-   ├──────────────── [auth_token.py: create_access_token]
+   ├──────────────── [auth_token.py: create_token]
    ▼
 [Client nhận Token] ──> Gửi Header: Authorization: Bearer <token>
    │
    ▼
-[Mọi Request API khác] ──> [dependencies.py: get_current_user] (Decode token & xác thực)
+[Mọi Request API khác] ──> [dependencies.py: get_current_user] ──> [auth_token.py: verify_token]
                            └──> [dependencies.py: require_admin] (Nếu cần quyền Admin)
 ```
 
@@ -56,7 +55,7 @@
 - Model: `backend/models/user.py`
 - Token & Bảo mật: `backend/auth_token.py`, `backend/dependencies.py`
 - Schema: Các class User & Login trong `backend/schemas.py`
-- Test liên quan: `tests/test_api.py` (Method `test_02_auth_flow`, `test_09_user_endpoints`)
+- Test liên quan: `tests/test_api.py` (Method `test_02_auth_flow`, `test_09_users_and_rbac`)
 
 #### d. Bảng DB liên quan
 - **Bảng `users`**:
@@ -85,6 +84,7 @@
 #### a. Chức năng đảm nhiệm
 - **Danh sách & Tìm kiếm sách (`GET /api/books`)**: Hỗ trợ tìm kiếm theo từ khóa `keyword` (tìm theo tên sách, tác giả, thể loại).
 - **CRUD Sách (`/api/books/{id}`)**: Thêm sách mới, xem chi tiết, sửa thông tin, xóa sách.
+- **Upload & Cập nhật ảnh bìa sách (`POST /api/books/upload-cover`, `POST /api/books/{book_id}/cover`)**: Tải lên ảnh bìa sách vào thư mục `uploads/covers/` và gắn đường dẫn `cover_image` cho sách.
 - **Ràng buộc tồn kho**: Đảm bảo số lượng sách sẵn có (`available`) không vượt quá tổng số sách (`total`), không được âm.
 - **Thống kê tồn kho (`GET /api/books/stats/inventory`)**: Báo cáo tổng đầu sách, tổng lượng sách hiện có, số lượng đang mượn.
 
@@ -108,7 +108,7 @@
 #### c. File phụ trách
 - Router: `backend/routers/books.py`
 - Model: `backend/models/book.py`
-- Schema: `BookCreate`, `BookUpdate`, `BookResponse`, `InventoryStatsResponse` trong `backend/schemas.py`
+- Schema: `BookCreate`, `BookUpdate`, `BookResponse`, `InventoryStats` trong `backend/schemas.py`
 - Test liên quan: `tests/test_api.py` (Method `test_04_book_endpoints`)
 
 #### d. Bảng DB liên quan
@@ -150,12 +150,12 @@
 [routers/categories.py]
    │
    ▼
-[models/category.py: update_category]
+[models/category.py: update]
    ├── 1. Kiểm tra ID thể loại có tồn tại không.
-   ├── 2. Bắt đầu Transaction CSDL:
+   ├── 2. Thực thi tuần tự 2 câu lệnh UPDATE (với `autocommit=True`):
    │      - UPDATE categories SET name = 'Công Nghệ Thông Tin' WHERE id = 3;
    │      - UPDATE books SET category = 'Công Nghệ Thông Tin' WHERE category = 'CNTT';
-   └── 3. Commit Transaction -> Trả về 200 OK.
+   └── 3. Trả về 200 OK.
 ```
 
 #### c. File phụ trách
@@ -172,7 +172,7 @@
 
 #### e. Cần học gì & Học ở đâu?
 - **Kiến thức cần học**:
-  - Quản lý MySQL Transaction (Commit/Rollback khi cập nhật đồng thời nhiều bảng).
+  - Cập nhật đồng bộ dữ liệu nhiều bảng tuần tự trong MySQL (`autocommit=True`).
   - Truy vấn `LEFT JOIN` và `GROUP BY` để đếm số sách thuộc từng thể loại.
   - Xử lý mã lỗi HTTP: `409 Conflict` (trùng tên), `400 Bad Request` (chặn xóa khi còn sách).
 - **Tài liệu tham khảo**:
@@ -187,8 +187,8 @@
 #### a. Chức năng đảm nhiệm
 - **Danh sách độc giả (`GET /api/members`)**: Lấy danh sách bạn đọc kèm số lượng sách đang mượn thực tế (`active_borrows`).
 - **Chi tiết độc giả (`GET /api/members/{id}`)**: Xem thông tin chi tiết độc giả.
-- **Thêm/sửa độc giả (`POST / PUT /api/members`)**: Validate định dạng email hợp lệ và số điện thoại.
-- **Xóa độc giả (`DELETE /api/members/{id}`)**: Chặn xóa nếu độc giả vẫn đang mượn sách chưa trả (`active_borrows > 0`).
+- **Thêm độc giả (`POST /api/members`)**: Nhận thông tin bạn đọc (`name`, `email`, `phone`) và lưu vào CSDL.
+- **Xóa độc giả (`DELETE /api/members/{id}`)**: `MemberModel.delete` xóa trực tiếp bản ghi trong `members` (các phiếu mượn liên quan trong `borrows` tự động xóa theo ràng buộc khóa ngoại `ON DELETE CASCADE`).
 
 #### b. Luồng hoạt động (Workflow)
 ```
@@ -198,20 +198,17 @@
 [routers/members.py]
    │
    ▼
-[models/member.py: delete_member]
-   ├── 1. Kiểm tra số sách đang mượn:
-   │      SELECT COUNT(*) FROM borrows WHERE member_id = 10 AND status = 'borrowed';
-   ├── 2. Nếu active_borrows > 0:
-   │      Báo lỗi 400 Bad Request: "Không thể xóa độc giả đang mượn sách!"
-   └── 3. Nếu active_borrows == 0:
+[models/member.py: delete]
+   ├── 1. Kiểm tra độc giả tồn tại qua get_by_id(10) (Nếu không có -> 404 Not Found)
+   └── 2. Thực thi xóa trực tiếp:
           DELETE FROM members WHERE id = 10;
-          Trả về 200 OK.
+          (Bảng borrows có ON DELETE CASCADE trên member_id) -> Trả về 200 OK.
 ```
 
 #### c. File phụ trách
 - Router: `backend/routers/members.py`
 - Model: `backend/models/member.py`
-- Schema: `MemberCreate`, `MemberUpdate`, `MemberResponse` trong `backend/schemas.py`
+- Schema: `MemberCreate`, `MemberResponse` trong `backend/schemas.py`
 - Test liên quan: `tests/test_api.py` (Method `test_05_member_endpoints`)
 
 #### d. Bảng DB liên quan
@@ -220,13 +217,13 @@
   - `name`: Tên bạn đọc (VARCHAR 255)
   - `email`: Email liên hệ (VARCHAR 255)
   - `phone`: Số điện thoại (VARCHAR 50)
-- **Bảng `borrows` (liên kết)**: Đếm số phiếu mượn có `status = 'borrowed'` của bạn đọc.
+- **Bảng `borrows` (liên kết)**: Đếm số phiếu mượn có `status = 'borrowed'` của bạn đọc và gắn `FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE`.
 
 #### e. Cần học gì & Học ở đâu?
 - **Kiến thức cần học**:
-  - Pydantic Validation: `EmailStr`, regex kiểm tra số điện thoại.
-  - Subquery hoặc JOIN để tính toán trường động `active_borrows`.
-  - Quy tắc toàn vẹn dữ liệu trong thiết kế RESTful API.
+  - Pydantic Request Body & Response Schema (`MemberCreate`, `MemberResponse`).
+  - `LEFT JOIN` và `GROUP BY` để tính toán trường động `active_borrows`.
+  - Ràng buộc khóa ngoại `ON DELETE CASCADE` trong MySQL.
 - **Tài liệu tham khảo**:
   - [Pydantic EmailStr & String Constraints](https://docs.pydantic.dev/latest/concepts/types/#extra-data-types)
   - [FastAPI Request Body & Data Validation](https://fastapi.tiangolo.com/tutorial/body/)
@@ -234,15 +231,14 @@
 
 ---
 
-### 5. THÀNH VIÊN 5: MƯỢN - TRẢ SÁCH, QUÁ HẠN & TIỀN PHẠT (BORROWS & OVERDUE)
-*(Hoàn toàn không sử dụng Email/Mailer)*
+### 5. THÀNH VIÊN 5: MƯỢN - TRẢ SÁCH, QUÁ HẠN, TIỀN PHẠT & EMAIL NHẮC NHỞ (BORROWS & OVERDUE)
 
 #### a. Chức năng đảm nhiệm
+- **Tra cứu phiếu mượn (`GET /api/borrows`, `GET /api/borrows/book/{book_id}`, `GET /api/borrows/member/{member_id}`)**: Xem toàn bộ phiếu mượn (có tìm kiếm `keyword`) hoặc lọc lịch sử mượn theo từng đầu sách / từng độc giả.
 - **Tạo phiếu mượn (`POST /api/borrows`)**:
-  - Kiểm tra độc giả và sách có tồn tại.
-  - Kiểm tra số lượng sách còn trong kho (`available > 0`).
-  - Tạo phiếu mượn (ngày mượn `borrow_date`, hạn trả `due_date`, trạng thái `borrowed`).
-  - Tự động trừ số lượng sách sẵn có: `books.available -= 1`.
+  - Kiểm tra sách có tồn tại và còn trong kho (`available > 0`).
+  - Nhận `book_id`, `member_id`, `days` (mặc định `14`), tự động tính `due_date = borrow_date + timedelta(days=days)`.
+  - Tạo phiếu mượn với trạng thái `borrowed` và tự động trừ số lượng sách sẵn có: `books.available -= 1`.
 - **Ghi nhận trả sách (`POST /api/borrows/{id}/return`)**:
   - Kiểm tra phiếu mượn hợp lệ và chưa trả.
   - Tự động cộng trả lại sách vào kho: `books.available += 1`.
@@ -253,15 +249,18 @@
   - Lọc toàn bộ phiếu có `status = 'borrowed'` và `due_date < CURRENT_DATE()`.
   - Tính số ngày quá hạn và tiền phạt tạm tính theo thời gian thực.
   - Thống kê tổng số phiếu quá hạn và tổng tiền phạt đang nợ.
+- **Gửi Email nhắc nhở (`POST /api/overdue/send-reminder`, `POST /api/overdue/send-bulk`)**:
+  - Gửi email nhắc nhở riêng lẻ hoặc hàng loạt cho các độc giả đến hạn / quá hạn thông qua `backend/mailer.py` (`send_reminder_email`) chạy nền với `BackgroundTasks`.
 
 #### b. Luồng hoạt động (Workflow)
 ```
 --- 1. LUỒNG MƯỢN SÁCH ---
-[Client] ──> POST /api/borrows (book_id=3, member_id=2, due_date="2026-12-01")
+[Client] ──> POST /api/borrows (book_id=3, member_id=2, days=14)
    │
    ▼
 [models/borrow.py: create_borrow]
    ├── Kiểm tra books.available > 0 (Nếu hết sách báo lỗi 400)
+   ├── Tính due_date = borrow_date + timedelta(days=14)
    ├── INSERT INTO borrows (book_id, member_id, borrow_date, due_date, status='borrowed')
    ├── UPDATE books SET available = available - 1 WHERE id = 3;
    └── Trả về 201 Created.
@@ -277,21 +276,27 @@
    ├── UPDATE books SET available = available + 1 WHERE id = borrow.book_id;
    └── Trả về thông tin phiếu trả và tiền phạt.
 
---- 3. LUỒNG DANH SÁCH QUÁ HẠN ---
+--- 3. LUỒNG DANH SÁCH QUÁ HẠN & GỬI EMAIL ---
 [Client] ──> GET /api/overdue
    │
    ▼
-[models/borrow.py: get_overdue_borrows]
+[models/borrow.py: get_overdue_list]
    ├── Query JOIN borrows + members + books WHERE status='borrowed' AND due_date < CURDATE()
    └── Tính overdue_days và fine_amount tạm tính cho từng bạn đọc.
+
+[Client] ──> POST /api/overdue/send-reminder | POST /api/overdue/send-bulk
+   │
+   ▼
+[routers/overdue.py] ──> BackgroundTasks ──> [backend/mailer.py: send_reminder_email]
 ```
 
 #### c. File phụ trách
 - Router: `backend/routers/borrows.py`, `backend/routers/overdue.py`
 - Model: `backend/models/borrow.py` (phối hợp cập nhật `backend/models/book.py`)
-- Schema: `BorrowCreate`, `BorrowResponse`, `BorrowReturnResponse`, `OverdueResponse` trong `backend/schemas.py`
-- Cấu hình: `config.py` (biến `FINE_PER_DAY`)
-- Test liên quan: `tests/test_api.py` (Method `test_06_borrow_endpoints`, `test_07_overdue_endpoints`)
+- Email: `backend/mailer.py`
+- Schema: `BorrowCreate`, `BorrowRenew`, `BorrowResponse`, `ReturnResponse`, `OverdueResponse`, `EmailReminderRequest` trong `backend/schemas.py`
+- Cấu hình: `config.py` (biến `FINE_PER_DAY` / `fine_per_day`, cấu hình SMTP)
+- Test liên quan: `tests/test_api.py` (Method `test_06_borrow_and_return_flow`, `test_07_overdue_and_emails`)
 
 #### d. Bảng DB liên quan
 - **Bảng `borrows`**:
@@ -322,15 +327,17 @@
 
 #### a. Chức năng đảm nhiệm
 - **Tổng quan Dashboard (`GET /api/dashboard`)**:
-  - Thống kê các chỉ số thời gian thực: Tổng đầu sách, sách đang mượn, tổng bạn đọc, số phiếu quá hạn, tổng tiền phạt đã thu.
-  - Danh sách 5-10 giao dịch mượn/trả gần nhất.
+  - Thống kê các chỉ số thời gian thực: Tổng đầu sách, tổng số lượng sách, sách sẵn có, sách đang mượn, tổng bạn đọc, tổng phiếu mượn.
+  - Danh sách 8 giao dịch mượn/trả gần nhất (`BorrowModel.get_recent(limit=8)`).
 - **Báo cáo & Phân tích (`GET /api/reports`)**:
   - KPIs hoạt động thư viện.
-  - Top 10 cuốn sách được mượn nhiều nhất.
+  - Top sách được mượn nhiều nhất (mặc định `limit=10`).
   - Top các thể loại sách được mượn nhiều nhất.
-- **Hạ tầng Server & Database Pool**:
-  - Quản lý MySQL Connection Pool trong `backend/database.py`.
-  - Khởi tạo FastAPI App, cấu hình CORS Middleware trong `backend/main.py`.
+- **Xuất báo cáo (`GET /api/reports/export/excel`, `GET /api/reports/export/pdf`)**:
+  - Xuất file Excel (`.xlsx` với `openpyxl`) và PDF (`.pdf` với `reportlab`) cho các báo cáo kho sách, mượn trả và độc giả.
+- **Hạ tầng Server & Database**:
+  - Quản lý kết nối MySQL trong `backend/database.py` (mở kết nối mới cho mỗi lần gọi qua `mysql.connector.connect(..., autocommit=True)`).
+  - Khởi tạo FastAPI App, cấu hình CORS Middleware, mount `StaticFiles` tại `/uploads`, và cung cấp endpoint hệ thống `GET /`, `GET /health` trong `backend/main.py`.
 - **Kiểm thử tự động toàn diện (Integration Testing)**:
   - Duy trì và mở rộng bộ test `tests/test_api.py`.
   - Đảm bảo toàn bộ 100% test cases pass sau khi các thành viên ghép code.
@@ -340,13 +347,12 @@
 [Client] ──> GET /api/dashboard
    │
    ▼
-[routers/dashboard.py] ──> [models/report.py]
+[routers/dashboard.py] ──> [models/book.py, models/member.py, models/borrow.py]
    │
-   ├── Query 1: COUNT(*) FROM books; SUM(available); SUM(total - available)
-   ├── Query 2: COUNT(*) FROM members;
-   ├── Query 3: COUNT(*) FROM borrows WHERE status = 'borrowed' AND due_date < CURDATE();
-   ├── Query 4: SUM(fine_amount) FROM borrows WHERE status = 'returned';
-   └── Query 5: SELECT * FROM borrows ORDER BY borrow_date DESC LIMIT 5;
+   ├── Query 1: COUNT(*), SUM(total), SUM(available) FROM books
+   ├── Query 2: COUNT(*) FROM members
+   ├── Query 3: COUNT(*) FROM borrows
+   └── Query 4: BorrowModel.get_recent(8) (8 giao dịch gần nhất)
    │
    ▼
 [Tổng hợp thành DashboardResponse] ──> Trả JSON cho Client hiển thị biểu đồ
@@ -368,8 +374,8 @@
 - **Kiến thức cần học**:
   - Truy vấn phân tích và tổng hợp số liệu SQL (`GROUP BY`, `ORDER BY`, Aggregate Functions).
   - Viết Unit Test & Integration Test trong Python với `unittest` và `fastapi.testclient.TestClient`.
-  - Quản lý vòng đời ứng dụng FastAPI (`lifespan`, middleware CORS).
-  - MySQL Connection Pool và xử lý ngoại lệ mất kết nối (Auto reconnect).
+  - Quản lý vòng đời ứng dụng FastAPI (`StaticFiles`, middleware CORS, `GET /`, `GET /health`).
+  - Kết nối MySQL qua `mysql.connector.connect(..., autocommit=True)` và tự động khởi tạo schema DB.
 - **Tài liệu tham khảo**:
   - [FastAPI Testing Tutorial](https://fastapi.tiangolo.com/tutorial/testing/)
   - [Python unittest framework](https://docs.python.org/3/library/unittest.html)

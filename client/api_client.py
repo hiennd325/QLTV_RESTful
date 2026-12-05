@@ -1,8 +1,12 @@
 """
 API Client & API Controllers — Cầu nối HTTP giữa Giao diện CustomTkinter và RESTful API
 """
+import logging
+import os
 import threading
 import httpx
+
+logger = logging.getLogger(__name__)
 
 
 class APIClient:
@@ -41,128 +45,125 @@ class APIClient:
             headers.update(kwargs.pop("headers"))
         return self.client.request(method, endpoint, headers=headers, **kwargs)
 
+    @staticmethod
+    def _extract_error(response, default_msg: str) -> str:
+        try:
+            return response.json().get("detail", default_msg)
+        except ValueError:
+            return default_msg
 
-# ==============================================================================
-# 1. User API Controller
-# ==============================================================================
-class UserAPIController:
+    def get_json(self, endpoint: str, params=None, default=None):
+        """Gửi GET request và trả về JSON, hoặc default nếu lỗi."""
+        fallback = [] if default is None else default
+        try:
+            r = self.request("GET", endpoint, params=params)
+            return r.json() if r.status_code == 200 else fallback
+        except (httpx.RequestError, ValueError) as e:
+            logger.warning("GET %s failed: %s", endpoint, e)
+            return fallback
+
+    def mutate(
+        self,
+        method: str,
+        endpoint: str,
+        ok_statuses=(200, 201),
+        default_ok="Thành công.",
+        default_err="Thao tác thất bại.",
+        **kwargs,
+    ) -> tuple[bool, str]:
+        """Gửi request thay đổi dữ liệu và chuẩn hóa kết quả (ok, message)."""
+        try:
+            r = self.request(method, endpoint, **kwargs)
+            if r.status_code in ok_statuses:
+                try:
+                    msg = r.json().get("message", default_ok)
+                except ValueError:
+                    msg = default_ok
+                return True, msg
+            return False, self._extract_error(r, default_err)
+        except httpx.RequestError as e:
+            return False, f"Lỗi kết nối API: {e}"
+
+
+class _BaseController:
     def __init__(self, api: APIClient):
         self.api = api
 
+    def _list(self, endpoint: str, keyword=None):
+        return self.api.get_json(endpoint, params={"keyword": keyword} if keyword else None, default=[])
+
+    def _post(self, endpoint: str, ok_msg: str, err_msg: str, ok_statuses=(200, 201), **kwargs):
+        return self.api.mutate("POST", endpoint, ok_statuses=ok_statuses, default_ok=ok_msg, default_err=err_msg, **kwargs)
+
+    def _put(self, endpoint: str, ok_msg: str, err_msg: str, **kwargs):
+        return self.api.mutate("PUT", endpoint, ok_statuses=(200,), default_ok=ok_msg, default_err=err_msg, **kwargs)
+
+    def _delete(self, endpoint: str, ok_msg: str, err_msg: str):
+        return self.api.mutate("DELETE", endpoint, ok_statuses=(200,), default_ok=ok_msg, default_err=err_msg)
+
+
+class UserAPIController(_BaseController):
     def login(self, username, password):
-        u = (username or "").strip()
-        p = (password or "").strip()
+        u, p = (username or "").strip(), (password or "").strip()
         if not u or not p:
             return None, "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu."
-
         try:
             r = self.api.request("POST", "/api/auth/login", json={"username": u, "password": p})
             if r.status_code == 200:
                 data = r.json()
                 self.api.set_token(data.get("access_token"))
                 return data.get("user"), "Đăng nhập thành công."
-            err = r.json().get("detail", "Đăng nhập thất bại.")
-            return None, err
+            return None, r.json().get("detail", "Đăng nhập thất bại.")
         except Exception as e:
             return None, f"Lỗi kết nối API: {e}"
 
     def get_users(self, keyword=None):
-        try:
-            params = {"keyword": keyword} if keyword else {}
-            r = self.api.request("GET", "/api/users", params=params)
-            if r.status_code == 200:
-                return r.json()
-            return []
-        except Exception:
-            return []
+        return self._list("/api/users", keyword)
 
     def add_user(self, username, password, full_name, role="staff"):
-        try:
-            payload = {
-                "username": username,
-                "password": password,
-                "full_name": full_name,
-                "role": role
-            }
-            r = self.api.request("POST", "/api/users", json=payload)
-            if r.status_code in (200, 201):
-                return True, r.json().get("message", "Thêm người dùng thành công.")
-            return False, r.json().get("detail", "Lỗi khi thêm người dùng.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        return self._post(
+            "/api/users",
+            "Thêm người dùng thành công.",
+            "Lỗi khi thêm người dùng.",
+            json={"username": username, "password": password, "full_name": full_name, "role": role},
+        )
 
     def update_user(self, user_id, full_name, role, password=None, current_user_id=None):
-        try:
-            payload = {
-                "full_name": full_name,
-                "role": role
-            }
-            if password:
-                payload["password"] = password
-            r = self.api.request("PUT", f"/api/users/{user_id}", json=payload)
-            if r.status_code == 200:
-                return True, r.json().get("message", "Cập nhật người dùng thành công.")
-            return False, r.json().get("detail", "Lỗi khi cập nhật người dùng.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        payload = {"full_name": full_name, "role": role}
+        if password:
+            payload["password"] = password
+        return self._put(f"/api/users/{user_id}", "Cập nhật người dùng thành công.", "Lỗi khi cập nhật người dùng.", json=payload)
 
     def delete_user(self, user_id, current_user_id=None):
-        try:
-            r = self.api.request("DELETE", f"/api/users/{user_id}")
-            if r.status_code == 200:
-                return True, r.json().get("message", "Xóa người dùng thành công.")
-            return False, r.json().get("detail", "Lỗi khi xóa người dùng.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        return self._delete(f"/api/users/{user_id}", "Xóa người dùng thành công.", "Lỗi khi xóa người dùng.")
 
     def toggle_user_lock(self, user_id, is_locked):
-        try:
-            r = self.api.request("PUT", f"/api/users/{user_id}/lock", json={"is_locked": is_locked})
-            if r.status_code == 200:
-                return True, r.json().get("message", "Cập nhật trạng thái khóa thành công.")
-            return False, r.json().get("detail", "Lỗi khi cập nhật trạng thái khóa.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        return self._put(
+            f"/api/users/{user_id}/lock",
+            "Cập nhật trạng thái khóa thành công.",
+            "Lỗi khi cập nhật trạng thái khóa.",
+            json={"is_locked": is_locked},
+        )
 
 
-# ==============================================================================
-# 2. Book API Controller
-# ==============================================================================
-class BookAPIController:
-    def __init__(self, api: APIClient):
-        self.api = api
-
+class BookAPIController(_BaseController):
     def get_books(self, keyword=None):
-        try:
-            params = {"keyword": keyword} if keyword else {}
-            r = self.api.request("GET", "/api/books", params=params)
-            if r.status_code == 200:
-                return r.json()
-            return []
-        except Exception:
-            return []
+        return self._list("/api/books", keyword)
 
     def add_book(self, title, author, category, total_str, cover_image=None):
         try:
             total = int(total_str)
         except (ValueError, TypeError):
             return False, "Vui lòng nhập tên sách và số lượng hợp lệ (lớn hơn 0)."
-
-        try:
-            payload = {
-                "title": (title or "").strip(),
-                "author": (author or "").strip(),
-                "category": (category or "").strip(),
-                "total": total
-            }
-            if cover_image:
-                payload["cover_image"] = cover_image
-            r = self.api.request("POST", "/api/books", json=payload)
-            if r.status_code in (200, 201):
-                return True, r.json().get("message", "Thêm sách thành công.")
-            return False, r.json().get("detail", "Lỗi khi thêm sách.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        payload = {
+            "title": (title or "").strip(),
+            "author": (author or "").strip(),
+            "category": (category or "").strip(),
+            "total": total,
+        }
+        if cover_image:
+            payload["cover_image"] = cover_image
+        return self._post("/api/books", "Thêm sách thành công.", "Lỗi khi thêm sách.", json=payload)
 
     def update_book(self, book_id, title, author, category, total_str, cover_image=None):
         if not book_id:
@@ -171,25 +172,17 @@ class BookAPIController:
             total = int(total_str)
         except (ValueError, TypeError):
             return False, "Vui lòng nhập tên sách và số lượng hợp lệ."
-
-        try:
-            payload = {
-                "title": (title or "").strip(),
-                "author": (author or "").strip(),
-                "category": (category or "").strip(),
-                "total": total
-            }
-            if cover_image is not None:
-                payload["cover_image"] = cover_image
-            r = self.api.request("PUT", f"/api/books/{book_id}", json=payload)
-            if r.status_code == 200:
-                return True, r.json().get("message", "Cập nhật sách thành công.")
-            return False, r.json().get("detail", "Lỗi khi cập nhật sách.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        payload = {
+            "title": (title or "").strip(),
+            "author": (author or "").strip(),
+            "category": (category or "").strip(),
+            "total": total,
+        }
+        if cover_image is not None:
+            payload["cover_image"] = cover_image
+        return self._put(f"/api/books/{book_id}", "Cập nhật sách thành công.", "Lỗi khi cập nhật sách.", json=payload)
 
     def upload_cover(self, file_source, filename="cover.jpg", book_id=None):
-        import os
         try:
             if isinstance(file_source, str):
                 filename = os.path.basename(file_source)
@@ -200,242 +193,98 @@ class BookAPIController:
             else:
                 content = file_source
 
-            files = {"file": (filename, content)}
             endpoint = f"/api/books/{book_id}/cover" if book_id else "/api/books/upload-cover"
-            r = self.api.request("POST", endpoint, files=files)
+            r = self.api.request("POST", endpoint, files={"file": (filename, content)})
             if r.status_code in (200, 201):
                 data = r.json()
                 cover_url = data.get("data", {}).get("cover_image") or data.get("cover_image")
                 return True, cover_url, data.get("message", "Tải ảnh thành công.")
-            err = r.json().get("detail", "Lỗi khi tải ảnh bìa.")
-            return False, None, err
+            return False, None, r.json().get("detail", "Lỗi khi tải ảnh bìa.")
         except Exception as e:
             return False, None, f"Lỗi kết nối upload ảnh: {e}"
 
     def delete_book(self, book_id):
         if not book_id:
             return False, "Hãy chọn sách cần xóa."
-        try:
-            r = self.api.request("DELETE", f"/api/books/{book_id}")
-            if r.status_code == 200:
-                return True, r.json().get("message", "Xóa sách thành công.")
-            return False, r.json().get("detail", "Lỗi khi xóa sách.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        return self._delete(f"/api/books/{book_id}", "Xóa sách thành công.", "Lỗi khi xóa sách.")
 
 
-# ==============================================================================
-# 3. Category API Controller
-# ==============================================================================
-class CategoryAPIController:
-    def __init__(self, api: APIClient):
-        self.api = api
-
+class CategoryAPIController(_BaseController):
     def get_categories(self, keyword=None):
-        try:
-            params = {"keyword": keyword} if keyword else {}
-            r = self.api.request("GET", "/api/categories", params=params)
-            if r.status_code == 200:
-                return r.json()
-            return []
-        except Exception:
-            return []
+        return self._list("/api/categories", keyword)
 
     def get_category_names(self):
-        try:
-            r = self.api.request("GET", "/api/categories/names")
-            if r.status_code == 200:
-                return r.json()
-            return []
-        except Exception:
-            return []
+        return self.api.get_json("/api/categories/names", default=[])
 
     def add_category(self, name):
-        try:
-            payload = {"name": (name or "").strip()}
-            r = self.api.request("POST", "/api/categories", json=payload)
-            if r.status_code in (200, 201):
-                return True, r.json().get("message", "Thêm thể loại thành công.")
-            return False, r.json().get("detail", "Lỗi khi thêm thể loại.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        return self._post("/api/categories", "Thêm thể loại thành công.", "Lỗi khi thêm thể loại.", json={"name": (name or "").strip()})
 
     def update_category(self, cat_id, new_name):
-        try:
-            payload = {"name": (new_name or "").strip()}
-            r = self.api.request("PUT", f"/api/categories/{cat_id}", json=payload)
-            if r.status_code == 200:
-                return True, r.json().get("message", "Cập nhật thể loại thành công.")
-            return False, r.json().get("detail", "Lỗi khi cập nhật thể loại.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        return self._put(f"/api/categories/{cat_id}", "Cập nhật thể loại thành công.", "Lỗi khi cập nhật thể loại.", json={"name": (new_name or "").strip()})
 
     def delete_category(self, cat_id):
-        try:
-            r = self.api.request("DELETE", f"/api/categories/{cat_id}")
-            if r.status_code == 200:
-                return True, r.json().get("message", "Xóa thể loại thành công.")
-            return False, r.json().get("detail", "Lỗi khi xóa thể loại.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        return self._delete(f"/api/categories/{cat_id}", "Xóa thể loại thành công.", "Lỗi khi xóa thể loại.")
 
 
-# ==============================================================================
-# 4. Member API Controller
-# ==============================================================================
-class MemberAPIController:
-    def __init__(self, api: APIClient):
-        self.api = api
-
+class MemberAPIController(_BaseController):
     def get_members(self, keyword=None):
-        try:
-            params = {"keyword": keyword} if keyword else {}
-            r = self.api.request("GET", "/api/members", params=params)
-            if r.status_code == 200:
-                return r.json()
-            return []
-        except Exception:
-            return []
+        return self._list("/api/members", keyword)
 
     def add_member(self, name, email, phone):
-        try:
-            payload = {
-                "name": (name or "").strip(),
-                "email": (email or "").strip(),
-                "phone": (phone or "").strip()
-            }
-            r = self.api.request("POST", "/api/members", json=payload)
-            if r.status_code in (200, 201):
-                return True, r.json().get("message", "Thêm độc giả thành công.")
-            return False, r.json().get("detail", "Lỗi khi thêm độc giả.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        payload = {"name": (name or "").strip(), "email": (email or "").strip(), "phone": (phone or "").strip()}
+        return self._post("/api/members", "Thêm độc giả thành công.", "Lỗi khi thêm độc giả.", json=payload)
 
     def delete_member(self, member_id):
-        try:
-            r = self.api.request("DELETE", f"/api/members/{member_id}")
-            if r.status_code == 200:
-                return True, r.json().get("message", "Xóa độc giả thành công.")
-            return False, r.json().get("detail", "Lỗi khi xóa độc giả.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        return self._delete(f"/api/members/{member_id}", "Xóa độc giả thành công.", "Lỗi khi xóa độc giả.")
 
 
-# ==============================================================================
-# 5. Borrow API Controller
-# ==============================================================================
-class BorrowAPIController:
-    def __init__(self, api: APIClient):
-        self.api = api
-
+class BorrowAPIController(_BaseController):
     def get_borrows(self, keyword=None):
-        try:
-            params = {"keyword": keyword} if keyword else {}
-            r = self.api.request("GET", "/api/borrows", params=params)
-            if r.status_code == 200:
-                return r.json()
-            return []
-        except Exception:
-            return []
+        return self._list("/api/borrows", keyword)
 
     def get_borrows_by_book(self, book_id):
-        try:
-            r = self.api.request("GET", f"/api/borrows/book/{book_id}")
-            if r.status_code == 200:
-                return r.json()
-            return []
-        except Exception:
-            return []
+        return self.api.get_json(f"/api/borrows/book/{book_id}", default=[])
 
     def get_borrows_by_member(self, member_id):
-        try:
-            r = self.api.request("GET", f"/api/borrows/member/{member_id}")
-            if r.status_code == 200:
-                return r.json()
-            return []
-        except Exception:
-            return []
+        return self.api.get_json(f"/api/borrows/member/{member_id}", default=[])
 
     def renew_book(self, borrow_id, days=7):
-        try:
-            payload = {"days": days}
-            r = self.api.request("POST", f"/api/borrows/{borrow_id}/renew", json=payload)
-            if r.status_code == 200:
-                return True, r.json().get("message", "Gia hạn mượn sách thành công.")
-            return False, r.json().get("detail", "Lỗi khi gia hạn mượn sách.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        return self._post(f"/api/borrows/{borrow_id}/renew", "Gia hạn mượn sách thành công.", "Lỗi khi gia hạn mượn sách.", ok_statuses=(200,), json={"days": days})
 
     def borrow_book(self, member_id_str, book_id_str, days_str):
         try:
-            m_id = int(str(member_id_str).strip())
-            b_id = int(str(book_id_str).strip())
+            m_id, b_id = int(str(member_id_str).strip()), int(str(book_id_str).strip())
         except (ValueError, AttributeError):
             return False, "Vui lòng nhập đúng ID độc giả và ID sách (dạng số)."
-
         try:
-            val_clean = str(days_str).strip().split()[0]
-            days = int(val_clean)
+            days = int(str(days_str).strip().split()[0])
             if days <= 0:
                 return False, "Thời hạn mượn (số ngày) phải lớn hơn 0."
         except (ValueError, IndexError, AttributeError):
             return False, "Thời hạn mượn không hợp lệ. Vui lòng nhập số ngày hợp lệ."
-
-        try:
-            payload = {"member_id": m_id, "book_id": b_id, "days": days}
-            r = self.api.request("POST", "/api/borrows", json=payload)
-            if r.status_code in (200, 201):
-                return True, r.json().get("message", "Đã ghi nhận mượn sách.")
-            return False, r.json().get("detail", "Lỗi khi ghi nhận mượn.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        return self._post("/api/borrows", "Đã ghi nhận mượn sách.", "Lỗi khi ghi nhận mượn.", json={"member_id": m_id, "book_id": b_id, "days": days})
 
     def return_book(self, borrow_id):
-        try:
-            r = self.api.request("POST", f"/api/borrows/{borrow_id}/return")
-            if r.status_code == 200:
-                return True, r.json().get("message", "Đã trả sách thành công.")
-            return False, r.json().get("detail", "Lỗi khi trả sách.")
-        except Exception as e:
-            return False, f"Lỗi kết nối API: {e}"
+        return self._post(f"/api/borrows/{borrow_id}/return", "Đã trả sách thành công.", "Lỗi khi trả sách.", ok_statuses=(200,))
 
 
-# ==============================================================================
-# 6. Overdue API Controller
-# ==============================================================================
-class OverdueAPIController:
-    def __init__(self, api: APIClient):
-        self.api = api
-
+class OverdueAPIController(_BaseController):
     def get_overdue_data(self):
-        try:
-            r = self.api.request("GET", "/api/overdue")
-            if r.status_code == 200:
-                data = r.json()
-                return data.get("items", []), data.get("total_fine", 0)
-            return [], 0
-        except Exception:
-            return [], 0
+        data = self.api.get_json("/api/overdue", default={})
+        return data.get("items", []), data.get("total_fine", 0)
 
     def send_single_reminder_async(self, recipient, name, book_title, due_date, fine_str, callback):
         def worker():
             try:
-                # Trích xuất số tiền phạt nếu có dạng '15,000 VND'
-                fine_num = None
-                if fine_str:
-                    digits = "".join(ch for ch in str(fine_str) if ch.isdigit())
-                    if digits:
-                        fine_num = int(digits)
-
+                digits = "".join(ch for ch in str(fine_str) if ch.isdigit()) if fine_str else ""
                 payload = {
                     "recipient": recipient,
                     "name": name,
                     "book_title": book_title,
                     "due_date": str(due_date),
-                    "fine": fine_num
+                    "fine": int(digits) if digits else None,
                 }
-                r = self.api.request("POST", "/api/overdue/send-reminder", json=payload)
-                ok = (r.status_code == 200)
+                ok = self.api.request("POST", "/api/overdue/send-reminder", json=payload).status_code == 200
             except Exception:
                 ok = False
             if callback:
@@ -460,69 +309,42 @@ class OverdueAPIController:
         threading.Thread(target=worker, daemon=True).start()
 
 
-# ==============================================================================
-# 7. Dashboard API Controller
-# ==============================================================================
-class DashboardAPIController:
-    def __init__(self, api: APIClient):
-        self.api = api
-
+class DashboardAPIController(_BaseController):
     def get_dashboard_data(self):
-        try:
-            r = self.api.request("GET", "/api/dashboard")
-            if r.status_code == 200:
-                return r.json()
-            return {
-                "books_count": 0, "books_total": 0, "books_available": 0, "books_borrowed": 0,
-                "members_count": 0, "borrows_count": 0, "recent_borrows": []
-            }
-        except Exception:
-            return {
-                "books_count": 0, "books_total": 0, "books_available": 0, "books_borrowed": 0,
-                "members_count": 0, "borrows_count": 0, "recent_borrows": []
-            }
+        return self.api.get_json(
+            "/api/dashboard",
+            default={
+                "books_count": 0, "books_total": 0, "books_available": 0,
+                "books_borrowed": 0, "members_count": 0, "borrows_count": 0,
+                "recent_borrows": [],
+            },
+        )
 
 
-# ==============================================================================
-# 8. Report API Controller
-# ==============================================================================
-class ReportAPIController:
-    def __init__(self, api: APIClient):
-        self.api = api
-
+class ReportAPIController(_BaseController):
     def get_report_data(self):
+        return self.api.get_json(
+            "/api/reports",
+            default={
+                "kpis": {"books_count": 0, "members_count": 0, "borrows_count": 0, "fines_total": 0},
+                "top_books": [],
+                "top_categories": [],
+            },
+        )
+
+    def _export_file(self, endpoint: str, save_path: str, report_type: str, label: str):
         try:
-            r = self.api.request("GET", "/api/reports")
+            r = self.api.request("GET", endpoint, params={"report_type": report_type})
             if r.status_code == 200:
-                return r.json()
-            return {
-                "kpis": {"books_count": 0, "members_count": 0, "borrows_count": 0, "fines_total": 0},
-                "top_books": [], "top_categories": []
-            }
-        except Exception:
-            return {
-                "kpis": {"books_count": 0, "members_count": 0, "borrows_count": 0, "fines_total": 0},
-                "top_books": [], "top_categories": []
-            }
+                with open(save_path, "wb") as f:
+                    f.write(r.content)
+                return True, f"Xuất file {label} thành công!"
+            return False, f"Lỗi từ máy chủ: {r.status_code}"
+        except (httpx.RequestError, OSError) as e:
+            return False, f"Lỗi khi lưu file: {e}"
 
     def export_excel(self, save_path, report_type="all"):
-        try:
-            r = self.api.request("GET", "/api/reports/export/excel", params={"report_type": report_type})
-            if r.status_code == 200:
-                with open(save_path, "wb") as f:
-                    f.write(r.content)
-                return True, "Xuất file Excel thành công!"
-            return False, f"Lỗi từ máy chủ: {r.status_code}"
-        except Exception as e:
-            return False, f"Lỗi khi lưu file: {e}"
+        return self._export_file("/api/reports/export/excel", save_path, report_type, "Excel")
 
     def export_pdf(self, save_path, report_type="books"):
-        try:
-            r = self.api.request("GET", "/api/reports/export/pdf", params={"report_type": report_type})
-            if r.status_code == 200:
-                with open(save_path, "wb") as f:
-                    f.write(r.content)
-                return True, "Xuất file PDF thành công!"
-            return False, f"Lỗi từ máy chủ: {r.status_code}"
-        except Exception as e:
-            return False, f"Lỗi khi lưu file: {e}"
+        return self._export_file("/api/reports/export/pdf", save_path, report_type, "PDF")

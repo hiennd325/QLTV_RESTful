@@ -1,37 +1,34 @@
-"""
-Member Model — Quản lý dữ liệu bạn đọc trong cơ sở dữ liệu
-"""
-
-
 class MemberModel:
     def __init__(self, db):
         self.db = db
 
     def get_all(self, keyword=None):
         if keyword:
-            raw_kw = keyword.strip()
-            kw = f"%{raw_kw}%"
-            sql = "SELECT * FROM members WHERE CAST(id AS CHAR) = %s OR name LIKE %s OR phone LIKE %s OR email LIKE %s ORDER BY id DESC"
-            return self.db.query(sql, (raw_kw, kw, kw, kw))
+            raw = keyword.strip()
+            kw = f"%{raw}%"
+            return self.db.query(
+                "SELECT * FROM members WHERE CAST(id AS CHAR) = %s OR name LIKE %s OR phone LIKE %s OR email LIKE %s ORDER BY id DESC",
+                (raw, kw, kw, kw),
+            )
         return self.db.query("SELECT * FROM members ORDER BY id DESC")
 
     def get_all_with_active_borrows(self, keyword=None):
-        members = self.get_all(keyword)
-        for m in members:
-            res = self.db.query(
-                "SELECT COUNT(*) as cnt FROM borrows WHERE member_id=%s AND status='borrowed'",
-                (m["id"],)
+        base = "SELECT m.*, COUNT(br.id) AS active_borrows FROM members m LEFT JOIN borrows br ON br.member_id = m.id AND br.status='borrowed'"
+        if keyword:
+            raw = keyword.strip()
+            kw = f"%{raw}%"
+            return self.db.query(
+                f"{base} WHERE CAST(m.id AS CHAR) = %s OR m.name LIKE %s OR m.phone LIKE %s OR m.email LIKE %s GROUP BY m.id ORDER BY m.id DESC",
+                (raw, kw, kw, kw),
             )
-            m["active_borrows"] = res[0]["cnt"] if res else 0
-        return members
+        return self.db.query(f"{base} GROUP BY m.id ORDER BY m.id DESC")
 
     def get_by_id(self, member_id):
         rows = self.db.query("SELECT * FROM members WHERE id=%s", (member_id,))
         return rows[0] if rows else None
 
     def add(self, name, email, phone):
-        sql = "INSERT INTO members (name, email, phone) VALUES (%s, %s, %s)"
-        return self.db.execute(sql, (name, email, phone))
+        return self.db.execute("INSERT INTO members (name, email, phone) VALUES (%s, %s, %s)", (name, email, phone))
 
     def delete(self, member_id):
         return self.db.execute("DELETE FROM members WHERE id=%s", (member_id,))

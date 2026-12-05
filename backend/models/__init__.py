@@ -1,6 +1,3 @@
-"""
-Models Package
-"""
 from backend.models.book import BookModel
 from backend.models.category import CategoryModel
 from backend.models.member import MemberModel
