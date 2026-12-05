@@ -9,12 +9,12 @@
 
 | STT | Thành Viên | Phân Hệ / Chức Năng Đảm Nhiệm | Các File Phụ Trách | Bảng DB Chính | Độ Khó |
 |:---:|:---|:---|:---|:---:|:---:|
-| **1** | **Thành viên 1** | **Xác thực, Phân quyền & Quản lý Tài khoản (Auth & Users)** | `backend/routers/auth.py`<br>`backend/routers/users.py`<br>`backend/auth_token.py`<br>`backend/dependencies.py`<br>`backend/models/user.py` | `users` | ⭐⭐⭐⭐ |
-| **2** | **Thành viên 2** | **Quản lý Kho Sách & Tồn Kho (Books & Inventory)** | `backend/routers/books.py`<br>`backend/models/book.py` | `books` | ⭐⭐⭐ |
-| **3** | **Thành viên 3** | **Quản lý Thể Loại Sách & Đồng Bộ Danh Mục (Categories)** | `backend/routers/categories.py`<br>`backend/models/category.py` | `categories`<br>*(liên kết `books`)* | ⭐⭐⭐ |
-| **4** | **Thành viên 4** | **Quản lý Độc Giả & Hồ Sơ Bạn Đọc (Members)** | `backend/routers/members.py`<br>`backend/models/member.py` | `members`<br>*(liên kết `borrows`)* | ⭐⭐⭐ |
-| **5** | **Thành viên 5** | **Mượn - Trả Sách, Xử Lý Quá Hạn, Tiền Phạt & Email Nhắc Nhở (Borrows & Overdue)** | `backend/routers/borrows.py`<br>`backend/routers/overdue.py`<br>`backend/models/borrow.py`<br>`backend/mailer.py` | `borrows`<br>*(liên kết `books`, `members`)* | ⭐⭐⭐⭐⭐ |
-| **6** | **Thành viên 6** | **Dashboard, Thống Kê Báo Cáo & Kiểm Thử Tự Động (Reports & Testing)** | `backend/routers/dashboard.py`<br>`backend/routers/reports.py`<br>`backend/models/report.py`<br>`backend/database.py`<br>`backend/main.py`<br>`tests/test_api.py` | Tất cả các bảng | ⭐⭐⭐⭐ |
+| **1** | **Thành viên 1** | **Xác thực, Phân quyền & Quản lý Tài khoản (Auth & Users)** | `backend/routers/auth_users.py`<br>`backend/core.py` *(token, auth/RBAC)*<br>`backend/models/user.py` | `users` | ⭐⭐⭐⭐ |
+| **2** | **Thành viên 2** | **Quản lý Kho Sách & Tồn Kho (Books & Inventory)** | `backend/routers/catalog.py` *(`/api/books`)*<br>`backend/models/book.py` | `books` | ⭐⭐⭐ |
+| **3** | **Thành viên 3** | **Quản lý Thể Loại Sách & Đồng Bộ Danh Mục (Categories)** | `backend/routers/catalog.py` *(`/api/categories`)*<br>`backend/models/category.py` | `categories`<br>*(liên kết `books`)* | ⭐⭐⭐ |
+| **4** | **Thành viên 4** | **Quản lý Độc Giả & Hồ Sơ Bạn Đọc (Members)** | `backend/routers/catalog.py` *(`/api/members`)*<br>`backend/models/member.py` | `members`<br>*(liên kết `borrows`)* | ⭐⭐⭐ |
+| **5** | **Thành viên 5** | **Mượn - Trả Sách, Xử Lý Quá Hạn, Tiền Phạt & Email Nhắc Nhở (Borrows & Overdue)** | `backend/routers/circulation.py`<br>`backend/models/borrow.py`<br>`backend/core.py` *(mailer)* | `borrows`<br>*(liên kết `books`, `members`)* | ⭐⭐⭐⭐⭐ |
+| **6** | **Thành viên 6** | **Dashboard, Thống Kê Báo Cáo & Kiểm Thử Tự Động (Reports & Testing)** | `backend/routers/analytics.py`<br>`backend/models/report.py`<br>`backend/database.py`<br>`backend/main.py`<br>`tests/test_api.py` | Tất cả các bảng | ⭐⭐⭐⭐ |
 
 ---
 
@@ -36,25 +36,25 @@
 [Client] 
    │  1. POST /api/auth/login (username, password)
    ▼
-[routers/auth.py] ──> [models/user.py] (Tìm user theo username)
-   │                      │
-   │  2. So khớp hash     ▼
-   ├──────────────── [models/user.py: UserModel.hash_password]
+[routers/auth_users.py] ──> [models/user.py] (Tìm user theo username)
+   │                           │
+   │  2. So khớp hash          ▼
+   ├────────────────────── [core.py: hash_password]
    │  3. Tạo Bearer Token
-   ├──────────────── [auth_token.py: create_token]
+   ├────────────────────── [core.py: create_token]
    ▼
 [Client nhận Token] ──> Gửi Header: Authorization: Bearer <token>
    │
    ▼
-[Mọi Request API khác] ──> [dependencies.py: get_current_user] ──> [auth_token.py: verify_token]
-                           └──> [dependencies.py: require_admin] (Nếu cần quyền Admin)
+[Mọi Request API khác] ──> [core.py: get_current_user] ──> [core.py: verify_token]
+                           └──> [core.py: require_admin] (Nếu cần quyền Admin)
 ```
 
 #### c. File phụ trách
-- Router: `backend/routers/auth.py`, `backend/routers/users.py`
+- Router: `backend/routers/auth_users.py`
 - Model: `backend/models/user.py`
-- Token & Bảo mật: `backend/auth_token.py`, `backend/dependencies.py`
-- Schema: Các class User & Login trong `backend/schemas.py`
+- Token & Bảo mật: `backend/core.py` (`create_token`, `verify_token`, `hash_password`, `get_current_user`, `require_admin`)
+- Schema: `LoginRequest`, `UserCreate`, `UserUpdate`, `UserLock` trong `backend/schemas.py`
 - Test liên quan: `tests/test_api.py` (Method `test_02_auth_flow`, `test_09_users_and_rbac`)
 
 #### d. Bảng DB liên quan
@@ -93,22 +93,20 @@
 [Client] 
    │  GET /api/books?keyword=python
    ▼
-[routers/books.py] (Validate tham số query, kiểm tra Token)
+[routers/catalog.py] (Validate tham số query, kiểm tra Token)
    │
    ▼
 [models/book.py] ──> Chạy query SQL:
    │                  SELECT * FROM books 
    │                  WHERE title LIKE %kw% OR author LIKE %kw% OR category LIKE %kw%
    ▼
-[backend/schemas.py] ──> Ép kiểu & Validate cấu trúc trả về List[BookResponse]
-   ▼
 [Client nhận JSON danh sách sách]
 ```
 
 #### c. File phụ trách
-- Router: `backend/routers/books.py`
+- Router: `backend/routers/catalog.py` (nhóm endpoint `/api/books`)
 - Model: `backend/models/book.py`
-- Schema: `BookCreate`, `BookUpdate`, `BookResponse`, `InventoryStats` trong `backend/schemas.py`
+- Schema: `BookCreate` trong `backend/schemas.py`
 - Test liên quan: `tests/test_api.py` (Method `test_04_book_endpoints`)
 
 #### d. Bảng DB liên quan
@@ -147,7 +145,7 @@
 [Client] 
    │  PUT /api/categories/3 (Đổi "CNTT" -> "Công Nghệ Thông Tin")
    ▼
-[routers/categories.py]
+[routers/catalog.py]
    │
    ▼
 [models/category.py: update]
@@ -159,9 +157,9 @@
 ```
 
 #### c. File phụ trách
-- Router: `backend/routers/categories.py`
+- Router: `backend/routers/catalog.py` (nhóm endpoint `/api/categories`)
 - Model: `backend/models/category.py`
-- Schema: `CategoryCreate`, `CategoryUpdate`, `CategoryResponse` trong `backend/schemas.py`
+- Schema: `CategoryCreate` trong `backend/schemas.py`
 - Test liên quan: `tests/test_api.py` (Method `test_03_category_endpoints`)
 
 #### d. Bảng DB liên quan
@@ -195,7 +193,7 @@
 [Client] 
    │  1. DELETE /api/members/10
    ▼
-[routers/members.py]
+[routers/catalog.py]
    │
    ▼
 [models/member.py: delete]
@@ -206,9 +204,9 @@
 ```
 
 #### c. File phụ trách
-- Router: `backend/routers/members.py`
+- Router: `backend/routers/catalog.py` (nhóm endpoint `/api/members`)
 - Model: `backend/models/member.py`
-- Schema: `MemberCreate`, `MemberResponse` trong `backend/schemas.py`
+- Schema: `MemberCreate` trong `backend/schemas.py`
 - Test liên quan: `tests/test_api.py` (Method `test_05_member_endpoints`)
 
 #### d. Bảng DB liên quan
@@ -250,7 +248,7 @@
   - Tính số ngày quá hạn và tiền phạt tạm tính theo thời gian thực.
   - Thống kê tổng số phiếu quá hạn và tổng tiền phạt đang nợ.
 - **Gửi Email nhắc nhở (`POST /api/overdue/send-reminder`, `POST /api/overdue/send-bulk`)**:
-  - Gửi email nhắc nhở riêng lẻ hoặc hàng loạt cho các độc giả đến hạn / quá hạn thông qua `backend/mailer.py` (`send_reminder_email`) chạy nền với `BackgroundTasks`.
+  - Gửi email nhắc nhở riêng lẻ hoặc hàng loạt cho các độc giả đến hạn / quá hạn thông qua `backend/core.py` (`send_reminder_email`) chạy nền với `BackgroundTasks`.
 
 #### b. Luồng hoạt động (Workflow)
 ```
@@ -287,14 +285,14 @@
 [Client] ──> POST /api/overdue/send-reminder | POST /api/overdue/send-bulk
    │
    ▼
-[routers/overdue.py] ──> BackgroundTasks ──> [backend/mailer.py: send_reminder_email]
+[routers/circulation.py] ──> BackgroundTasks ──> [backend/core.py: send_reminder_email]
 ```
 
 #### c. File phụ trách
-- Router: `backend/routers/borrows.py`, `backend/routers/overdue.py`
+- Router: `backend/routers/circulation.py` (`/api/borrows`, `/api/overdue`)
 - Model: `backend/models/borrow.py` (phối hợp cập nhật `backend/models/book.py`)
-- Email: `backend/mailer.py`
-- Schema: `BorrowCreate`, `BorrowRenew`, `BorrowResponse`, `ReturnResponse`, `OverdueResponse`, `EmailReminderRequest` trong `backend/schemas.py`
+- Email: `backend/core.py` (`send_reminder_email`)
+- Schema: `BorrowCreate`, `BorrowRenew`, `EmailReminderRequest` trong `backend/schemas.py`
 - Cấu hình: `config.py` (biến `FINE_PER_DAY` / `fine_per_day`, cấu hình SMTP)
 - Test liên quan: `tests/test_api.py` (Method `test_06_borrow_and_return_flow`, `test_07_overdue_and_emails`)
 
@@ -347,22 +345,19 @@
 [Client] ──> GET /api/dashboard
    │
    ▼
-[routers/dashboard.py] ──> [models/book.py, models/member.py, models/borrow.py]
+[routers/analytics.py] ──> [models/report.py, models/borrow.py]
    │
-   ├── Query 1: COUNT(*), SUM(total), SUM(available) FROM books
-   ├── Query 2: COUNT(*) FROM members
-   ├── Query 3: COUNT(*) FROM borrows
-   └── Query 4: BorrowModel.get_recent(8) (8 giao dịch gần nhất)
+   ├── Query 1: Tổng hợp số liệu books, members, borrows (ReportModel.get_dashboard_counts)
+   └── Query 2: BorrowModel.get_recent(8) (8 giao dịch gần nhất)
    │
    ▼
-[Tổng hợp thành DashboardResponse] ──> Trả JSON cho Client hiển thị biểu đồ
+[Trả JSON tổng hợp cho Client hiển thị biểu đồ]
 ```
 
 #### c. File phụ trách
-- Router: `backend/routers/dashboard.py`, `backend/routers/reports.py`
+- Router: `backend/routers/analytics.py` (`/api/dashboard`, `/api/reports`)
 - Model: `backend/models/report.py`
 - Cấu hình & Hạ tầng: `backend/database.py`, `backend/main.py`
-- Schema: `DashboardResponse`, `ReportResponse` trong `backend/schemas.py`
 - Bộ test tự động: `tests/test_api.py`, `tests/test_gui_integration.py`
 
 #### d. Bảng DB liên quan
@@ -397,7 +392,7 @@
 
 ### 2. Tiêu chí hoàn thành (Definition of Done)
 1. **Kiểm tra Swagger UI**: Truy cập `http://localhost:8080/docs`, test các endpoint của module mình đảm bảo trả về đúng mã HTTP (200, 201, 400, 401, 404, 409).
-2. **Schema đầy đủ**: 100% Request và Response đều có schema rõ ràng trong `schemas.py`.
+2. **Schema đầy đủ**: 100% Request body đều có schema validate rõ ràng trong `backend/schemas.py`.
 3. **Chạy test tự động**: Trước khi tạo Pull Request, chạy lệnh test toàn diện và đảm bảo **OK** 100%:
    ```bash
    python -m unittest discover tests
