@@ -1,11 +1,9 @@
-"""
-Custom Canvas Widgets & UI Helpers
-"""
-import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 import customtkinter as ctk
 from client.theme import THEME, RADIUS
 
+CARD_OPTS = {"fg_color": THEME["card_bg"], "corner_radius": RADIUS["card"], "border_color": THEME["card_border"], "border_width": 1}
+INP_KW = {"height": 36, "fg_color": THEME["input_bg"], "border_color": THEME["input_border"], "border_width": 1, "corner_radius": RADIUS["input"], "text_color": THEME["text_primary"]}
 
 _BUTTON_VARIANTS = {
     "primary": (THEME["primary"], THEME["primary_hover"], THEME["text_white"]),
@@ -13,49 +11,61 @@ _BUTTON_VARIANTS = {
     "danger": (THEME["accent_red"], THEME["accent_red_hover"], THEME["text_white"]),
     "cyan": (THEME["accent_cyan"], THEME["accent_cyan_hover"], THEME["text_white"]),
     "orange": (THEME["accent_orange"], THEME["accent_orange_hover"], THEME["text_white"]),
-    "ghost": ("transparent", THEME["card_inner"], THEME["text_secondary"]),
 }
 
 
-def make_button(
-    parent,
-    text,
-    command=None,
-    variant="primary",
-    height=36,
-    width=None,
-    corner_radius=RADIUS["pill"],
-    font_size=12,
-    **kwargs,
-) -> ctk.CTkButton:
+def resolve_ctrl(app, attr):
+    return getattr(app, "controllers", {}).get(attr)
+
+
+class BaseViewMixin:
+    _ctrl_key = None
+
+    def __init__(self, parent, app, controller=None):
+        super().__init__(parent, fg_color="transparent")
+        self.app = app
+        self.controller = controller or (resolve_ctrl(app, self._ctrl_key) if self._ctrl_key else None)
+        self.setup_ui()
+
+    def _ctrl(self):
+        return self.controller or (resolve_ctrl(self.app, self._ctrl_key) if self._ctrl_key else None)
+
+
+def make_button(parent, text, command=None, variant="primary", height=36, width=None, corner_radius=RADIUS["pill"], font_size=12, **kwargs) -> ctk.CTkButton:
     fg, hover, txt = _BUTTON_VARIANTS.get(variant, _BUTTON_VARIANTS["primary"])
-    opts = {
-        "text": text,
-        "command": command,
-        "height": height,
-        "corner_radius": corner_radius,
-        "fg_color": fg,
-        "hover_color": hover,
-        "text_color": txt,
-        "font": ctk.CTkFont(size=font_size, weight="bold"),
-    }
+    opts = {"text": text, "command": command, "height": height, "corner_radius": corner_radius, "fg_color": fg, "hover_color": hover, "text_color": txt, "font": ctk.CTkFont(size=font_size, weight="bold")}
     if width is not None:
         opts["width"] = width
     opts.update(kwargs)
     return ctk.CTkButton(parent, **opts)
 
 
-def build_treeview(
-    parent,
-    columns,
-    headings=None,
-    widths=None,
-    anchors=None,
-    show="headings",
-    selectmode="browse",
-    height=12,
-    **kwargs,
-) -> tuple[ctk.CTkFrame, ttk.Treeview]:
+def build_search_bar(parent, var, placeholder, on_search, on_all) -> ctk.CTkFrame:
+    box = ctk.CTkFrame(parent, fg_color="transparent")
+    box.pack(side="right")
+    entry = ctk.CTkEntry(box, placeholder_text=placeholder, textvariable=var, width=260, placeholder_text_color=THEME["text_muted"], **{**INP_KW, "height": 38, "corner_radius": RADIUS["pill"]})
+    entry.pack(side="left", padx=6)
+    entry.bind("<Return>", lambda _: on_search())
+    make_button(box, "Tìm Kiếm", on_search, width=85, height=38).pack(side="left", padx=3)
+    make_button(box, "Tất Cả", on_all, variant="secondary", width=70, height=38, font=ctk.CTkFont(size=12)).pack(side="left", padx=3)
+    return box
+
+
+def build_header(parent, title, pady=16, search=None) -> tuple[ctk.CTkFrame, ctk.StringVar | None]:
+    header = ctk.CTkFrame(parent, fg_color="transparent")
+    header.pack(fill="x", pady=(0, pady))
+    ctk.CTkLabel(header, text=title, font=ctk.CTkFont(size=24, weight="bold"), text_color=THEME["text_primary"]).pack(side="left")
+    if not search:
+        return header, None
+    placeholder, on_load = search
+    var = ctk.StringVar()
+    build_search_bar(header, var, placeholder, lambda: on_load(var.get()), lambda: (var.set(""), on_load()))
+    return header, var
+
+
+def build_treeview(parent, columns, headings=None, widths=None, anchors=None, show="headings", selectmode="browse", height=12, **kwargs) -> tuple[ctk.CTkFrame, ttk.Treeview]:
+    if headings is None and columns and isinstance(columns[0], tuple):
+        columns, headings, widths, anchors = map(list, zip(*columns))
     container = ctk.CTkFrame(parent, fg_color="transparent")
     tree = ttk.Treeview(container, columns=columns, show=show, selectmode=selectmode, height=height, **kwargs)
     vsb = ttk.Scrollbar(container, orient="vertical", command=tree.yview)
@@ -73,137 +83,58 @@ def build_treeview(
             col_kw["width"] = widths[i]
         tree.heading(col, text=title, anchor=anchor)
         tree.column(col, **col_kw)
-
     return container, tree
 
 
-def _card_frame(parent, **kwargs):
-    return ctk.CTkFrame(
-        parent,
-        fg_color=THEME["card_bg"],
-        corner_radius=RADIUS["card"],
-        border_color=THEME["card_border"],
-        border_width=1,
-        **kwargs,
-    )
+def build_table_card(parent, cols, pady=0, **kw) -> tuple[ctk.CTkFrame, ttk.Treeview]:
+    card = ctk.CTkFrame(parent, **CARD_OPTS)
+    card.pack(fill="both", expand=True, pady=pady)
+    container, tree = build_treeview(card, cols, **kw)
+    container.pack(fill="both", expand=True, padx=14, pady=14)
+    return card, tree
 
 
-class WavyChartWidget(ctk.CTkFrame):
-    """Card hiển thị đồ thị đường cong màu tím sóng lượn."""
-
-    def __init__(self, parent, title="Xu Hướng Hoạt Động Thư Viện", **kwargs):
-        super().__init__(parent, fg_color=THEME["card_bg"], corner_radius=RADIUS["card"], border_color=THEME["card_border"], border_width=1, **kwargs)
-        self.months = ["Jan", "Feb", "Mar", "Apr", "May"]
-        self.values = [35, 68, 48, 92, 75]
-
-        header = ctk.CTkFrame(self, fg_color="transparent")
-        header.pack(fill="x", padx=18, pady=(16, 6))
-        ctk.CTkLabel(header, text=title, font=ctk.CTkFont(size=14, weight="bold"), text_color=THEME["text_primary"]).pack(side="left")
-
-        self.canvas_h = 130
-        self.canvas = tk.Canvas(self, height=self.canvas_h, bg=THEME["card_bg"], highlightthickness=0, bd=0)
-        self.canvas.pack(fill="x", padx=12, pady=(0, 4))
-        self.canvas.bind("<Configure>", self._on_resize)
-
-        self.stat_card = ctk.CTkFrame(self, fg_color=THEME["card_inner"], corner_radius=RADIUS["card_sm"], border_color=THEME["card_border"], border_width=1)
-        self.stat_card.pack(fill="x", padx=16, pady=(4, 16))
-
-        info_box = ctk.CTkFrame(self.stat_card, fg_color="transparent")
-        info_box.pack(side="left", padx=14, pady=10)
-        ctk.CTkLabel(info_box, text="Hôm nay / Tuần này", font=ctk.CTkFont(size=11), text_color=THEME["text_muted"]).pack(anchor="w")
-        self.stat_val_lbl = ctk.CTkLabel(info_box, text="62,970", font=ctk.CTkFont(size=20, weight="bold"), text_color=THEME["text_primary"])
-        self.stat_val_lbl.pack(anchor="w")
-
-        badge_box = ctk.CTkFrame(self.stat_card, fg_color="transparent")
-        badge_box.pack(side="right", padx=14, pady=10)
-        self.trend_pill = ctk.CTkFrame(badge_box, fg_color=THEME["primary_subtle"], corner_radius=12)
-        self.trend_pill.pack()
-        self.trend_lbl = ctk.CTkLabel(self.trend_pill, text="+5.3%  ↑", font=ctk.CTkFont(size=11, weight="bold"), text_color=THEME["primary_glow"])
-        self.trend_lbl.pack(padx=10, pady=4)
-
-    def set_data(self, stat_label="Lượt tương tác", stat_val="1,420", trend="+12.4%  ↑"):
-        self.stat_val_lbl.configure(text=stat_val)
-        self.trend_lbl.configure(text=trend)
-
-    def _on_resize(self, event):
-        self.draw_wave(event.width, event.height)
-
-    def draw_wave(self, w, h):
-        self.canvas.delete("all")
-        if w < 50:
-            return
-        pad_x, pad_top, pad_bottom = 24, 20, 30
-        usable_w, usable_h = w - pad_x * 2, h - pad_top - pad_bottom
-        n = len(self.values)
-        step_x = usable_w / (n - 1)
-
-        pts = []
-        for i, val in enumerate(self.values):
-            pts.extend([pad_x + i * step_x, pad_top + usable_h - (val / 100.0 * usable_h)])
-
-        poly_pts = [pts[0], h - pad_bottom] + pts + [pts[-2], h - pad_bottom]
-        self.canvas.create_polygon(poly_pts, fill="#F3EEFF", outline="", smooth=True)
-        self.canvas.create_line(pts, fill=THEME["primary"], width=3, smooth=True)
-
-        lx, ly = pts[-2], pts[-1]
-        self.canvas.create_oval(lx - 7, ly - 7, lx + 7, ly + 7, fill="#DDD6FE", outline="")
-        self.canvas.create_oval(lx - 3.5, ly - 3.5, lx + 3.5, ly + 3.5, fill=THEME["primary"], outline="")
-
-        for i, m in enumerate(self.months):
-            x = pad_x + i * step_x
-            color = THEME["text_primary"] if i == n - 1 else THEME["text_muted"]
-            font_spec = ("Segoe UI", 9, "bold") if i == n - 1 else ("Segoe UI", 9)
-            self.canvas.create_text(x, h - 12, text=m, fill=color, font=font_spec)
+def fill_tree(tree, rows, tags_fn=None):
+    tree.delete(*tree.get_children())
+    for row in rows:
+        tree.insert("", "end", values=row, **({"tags": tags_fn(row)} if tags_fn else {}))
 
 
-class DonutChartWidget(ctk.CTkFrame):
-    """Card biểu đồ vành khăn (Donut Ring) 3 màu + số lượng ở tâm."""
+def selected_row(tree, warn_msg=None):
+    sel = tree.selection()
+    if sel:
+        return tree.item(sel[0])["values"]
+    if warn_msg:
+        messagebox.showwarning("Chọn mục", warn_msg)
+    return None
 
-    def __init__(self, parent, title="Phân Bổ Thư Viện", center_text="6k", center_sub="Tổng sách", **kwargs):
-        super().__init__(parent, fg_color=THEME["card_bg"], corner_radius=RADIUS["card"], border_color=THEME["card_border"], border_width=1, **kwargs)
-        self.center_text = center_text
-        self.center_sub = center_sub
 
-        header = ctk.CTkFrame(self, fg_color="transparent")
-        header.pack(fill="x", padx=16, pady=(16, 6))
-        ctk.CTkLabel(header, text=title, font=ctk.CTkFont(size=14, weight="bold"), text_color=THEME["text_primary"]).pack(side="left")
-
-        self.canvas_size = 140
-        self.canvas = tk.Canvas(self, width=self.canvas_size, height=self.canvas_size, bg=THEME["card_bg"], highlightthickness=0, bd=0)
-        self.canvas.pack(pady=10)
-        self.draw_donut()
-
-    def update_center(self, main_txt, sub_txt="Tổng sách"):
-        self.center_text = main_txt
-        self.center_sub = sub_txt
-        self.draw_donut()
-
-    def draw_donut(self):
-        self.canvas.delete("all")
-        cx = cy = self.canvas_size / 2
-        r_out, r_in = 60, 42
-        for start, extent, color in ((30, 200, THEME["primary"]), (230, 75, THEME["accent_orange"]), (305, 85, THEME["accent_cyan"])):
-            self.canvas.create_arc(cx - r_out, cy - r_out, cx + r_out, cy + r_out, start=start, extent=extent, outline="", fill=color)
-        self.canvas.create_oval(cx - r_in, cy - r_in, cx + r_in, cy + r_in, fill=THEME["card_bg"], outline="")
-        self.canvas.create_text(cx, cy - 6, text=self.center_text, fill=THEME["text_primary"], font=("Segoe UI", 16, "bold"))
-        self.canvas.create_text(cx, cy + 14, text=self.center_sub, fill=THEME["text_muted"], font=("Segoe UI", 8))
+def build_kpi_grid(parent, specs, card_pady=14, flush_edges=False) -> dict[str, ctk.CTkLabel]:
+    grid = ctk.CTkFrame(parent, fg_color="transparent")
+    grid.pack(fill="x", pady=(0, 16))
+    labels, last = {}, len(specs) - 1
+    for i, (key, title, color, *rest) in enumerate(specs):
+        grid.grid_columnconfigure(i, weight=1, uniform="kpi")
+        padx = ((0, 8) if i == 0 else (8, 0) if i == last else (8, 8)) if flush_edges else 6
+        card = ctk.CTkFrame(grid, **CARD_OPTS)
+        card.grid(row=0, column=i, padx=padx, sticky="ew")
+        ctk.CTkLabel(card, text=title, font=ctk.CTkFont(size=12), text_color=THEME["text_secondary"]).pack(anchor="w", padx=16, pady=(card_pady, 4))
+        val = ctk.CTkLabel(card, text=rest[0] if rest else "0", font=ctk.CTkFont(size=26, weight="bold"), text_color=color)
+        val.pack(anchor="w", padx=16, pady=(0, card_pady))
+        labels[key] = val
+    return labels
 
 
 class PillProgressBar(ctk.CTkFrame):
-    """Thanh tiến trình bo tròn mềm mại."""
-
     def __init__(self, parent, label="Mục", percent=0.7, color=THEME["primary"], **kwargs):
         super().__init__(parent, fg_color="transparent", **kwargs)
-        self.color = color
         self.percent = max(0.0, min(1.0, percent))
-
         top_row = ctk.CTkFrame(self, fg_color="transparent")
         top_row.pack(fill="x", pady=(0, 4))
         self.lbl = ctk.CTkLabel(top_row, text=label, font=ctk.CTkFont(size=11), text_color=THEME["text_secondary"])
         self.lbl.pack(side="left")
         self.val_lbl = ctk.CTkLabel(top_row, text=f"{int(self.percent * 100)}%", font=ctk.CTkFont(size=11, weight="bold"), text_color=color)
         self.val_lbl.pack(side="right")
-
         self.bar_bg = ctk.CTkFrame(self, height=10, fg_color=THEME["card_inner"], corner_radius=5)
         self.bar_bg.pack(fill="x")
         self.fill_bar = ctk.CTkFrame(self.bar_bg, height=10, fg_color=color, corner_radius=5)
@@ -213,35 +144,3 @@ class PillProgressBar(ctk.CTkFrame):
         self.percent = max(0.0, min(1.0, percent))
         self.fill_bar.place_configure(relwidth=self.percent)
         self.val_lbl.configure(text=text_info or f"{int(self.percent * 100)}%")
-
-
-class MiniBarWidget(ctk.CTkFrame):
-    """Widget mini bar chart màu tím bo tròn dạng viên thuốc kèm nút Transaction."""
-
-    def __init__(self, parent, title="Giao Dịch Gần Đây", on_click=None, **kwargs):
-        super().__init__(parent, fg_color=THEME["card_bg"], corner_radius=RADIUS["card"], border_color=THEME["card_border"], border_width=1, **kwargs)
-        inner = ctk.CTkFrame(self, fg_color="transparent")
-        inner.pack(fill="both", expand=True, padx=16, pady=12)
-
-        self.canvas = tk.Canvas(inner, width=90, height=40, bg=THEME["card_bg"], highlightthickness=0, bd=0)
-        self.canvas.pack(side="left")
-        self.draw_bars()
-
-        ctk.CTkButton(
-            inner,
-            text=title,
-            command=on_click,
-            height=32,
-            font=ctk.CTkFont(size=11, weight="bold"),
-            fg_color=THEME["card_inner"],
-            hover_color=THEME["btn_secondary_hover"],
-            text_color=THEME["text_secondary"],
-            corner_radius=RADIUS["pill"],
-        ).pack(side="right", padx=(8, 0))
-
-    def draw_bars(self):
-        bar_w, spacing = 8, 7
-        for i, val in enumerate((0.45, 0.7, 0.9, 0.6, 0.85)):
-            x = 8 + i * (bar_w + spacing)
-            y = 38 - 36 * val
-            self.canvas.create_rectangle(x, y, x + bar_w, 38, fill=THEME["primary"], outline="")

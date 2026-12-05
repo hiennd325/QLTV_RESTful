@@ -1,48 +1,23 @@
 import io
 import tkinter as tk
-from tkinter import messagebox, filedialog
+from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image
 
 from client.theme import THEME, RADIUS
-from client.widgets import make_button, build_treeview
+from client.widgets import BaseViewMixin, CARD_OPTS, INP_KW, build_header, build_treeview, fill_tree, make_button, resolve_ctrl, selected_row
 
 
-class BooksView(ctk.CTkFrame):
-    def __init__(self, parent, app, controller=None):
-        super().__init__(parent, fg_color="transparent")
-        self.app = app
-        self.controller = controller or getattr(app, "controllers", {}).get("book")
-        self.books_cache = {}
-        self.current_cover_url = None
-        self.selected_local_image = None
-        self._current_ctk_image = None
-        self._cover_cache = {}
-        _empty_pil = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
-        self._empty_ctk_image = ctk.CTkImage(light_image=_empty_pil, dark_image=_empty_pil, size=(1, 1))
-        self.setup_ui()
-
-    def _ctrl(self):
-        self.controller = self.controller or getattr(self.app, "controllers", {}).get("book")
-        return self.controller
+class BooksView(BaseViewMixin, ctk.CTkFrame):
+    _ctrl_key = "book"
 
     def setup_ui(self):
-        header = ctk.CTkFrame(self, fg_color="transparent")
-        header.pack(fill="x", pady=(0, 14))
-        ctk.CTkLabel(header, text="Quản Lý Kho Sách", font=ctk.CTkFont(size=22, weight="bold"), text_color=THEME["text_primary"]).pack(side="left")
+        self.books_cache, self._cover_cache = {}, {}
+        self.current_cover_url = self.selected_local_image = self._current_ctk_image = None
+        _empty_pil = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
+        self._empty_ctk_image = ctk.CTkImage(light_image=_empty_pil, dark_image=_empty_pil, size=(1, 1))
 
-        search_box = ctk.CTkFrame(header, fg_color="transparent")
-        search_box.pack(side="right")
-        self.b_search_var = tk.StringVar()
-        search_entry = ctk.CTkEntry(
-            search_box, placeholder_text="Tìm theo ID, Tên sách, Tác giả...", textvariable=self.b_search_var,
-            width=260, height=36, fg_color=THEME["input_bg"], border_color=THEME["input_border"], border_width=1,
-            corner_radius=RADIUS["pill"], text_color=THEME["text_primary"], placeholder_text_color=THEME["text_muted"],
-        )
-        search_entry.pack(side="left", padx=6)
-        search_entry.bind("<Return>", lambda _: self.load_data())
-        make_button(search_box, "Tìm Kiếm", self.load_data, width=80).pack(side="left", padx=3)
-        make_button(search_box, "Tất Cả", lambda: [self.b_search_var.set(""), self.load_data()], variant="secondary", width=70, font=ctk.CTkFont(size=12)).pack(side="left", padx=3)
+        _, self.b_search_var = build_header(self, "Quản Lý Kho Sách", pady=14, search=("Tìm theo ID, Tên sách, Tác giả...", lambda *_: self.load_data()))
 
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.pack(fill="both", expand=True)
@@ -50,21 +25,18 @@ class BooksView(ctk.CTkFrame):
         body.grid_columnconfigure(1, weight=4)
         body.grid_rowconfigure(0, weight=1)
 
-        card_kw = {"fg_color": THEME["card_bg"], "corner_radius": RADIUS["card"], "border_color": THEME["card_border"], "border_width": 1}
-        left_card = ctk.CTkFrame(body, **card_kw)
+        left_card = ctk.CTkFrame(body, **CARD_OPTS)
         left_card.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
         ctk.CTkLabel(left_card, text="Danh Sách Sách", font=ctk.CTkFont(size=14, weight="bold"), text_color=THEME["text_primary"]).pack(anchor="w", padx=14, pady=(12, 6))
 
-        tree_box, self.tree = build_treeview(
-            left_card, ("id", "title", "author", "cat", "total", "avail", "cover"),
-            headings=["ID", "Tên Sách", "Tác Giả", "Thể Loại", "Tổng", "Sẵn", "Bìa"],
-            widths=[45, 180, 120, 100, 50, 50, 45],
-            anchors=["center", "w", "w", "w", "center", "center", "center"],
-        )
+        tree_box, self.tree = build_treeview(left_card, [
+            ("id", "ID", 45, "center"), ("title", "Tên Sách", 180, "w"), ("author", "Tác Giả", 120, "w"),
+            ("cat", "Thể Loại", 100, "w"), ("total", "Tổng", 50, "center"), ("avail", "Sẵn", 50, "center"), ("cover", "Bìa", 45, "center"),
+        ])
         tree_box.pack(fill="both", expand=True, padx=12, pady=(0, 12))
         self.tree.bind("<<TreeviewSelect>>", self.on_select)
 
-        right_card = ctk.CTkScrollableFrame(body, **card_kw)
+        right_card = ctk.CTkScrollableFrame(body, **CARD_OPTS)
         right_card.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
         ctk.CTkLabel(right_card, text="Chi Tiết & Thông Tin Sách", font=ctk.CTkFont(size=14, weight="bold"), text_color=THEME["text_primary"]).pack(anchor="w", pady=(4, 10))
 
@@ -85,7 +57,7 @@ class BooksView(ctk.CTkFrame):
 
         form = ctk.CTkFrame(right_card, fg_color="transparent")
         form.pack(fill="x", padx=6, pady=4)
-        inp_kw = {"height": 34, "fg_color": THEME["input_bg"], "border_color": THEME["input_border"], "border_width": 1, "corner_radius": RADIUS["input"], "text_color": THEME["text_primary"]}
+        inp_kw = {**INP_KW, "height": 34}
         lbl_kw = {"font": ctk.CTkFont(size=12, weight="bold"), "text_color": THEME["text_secondary"]}
 
         for idx, (label, var, ph) in enumerate([("Tên sách:", self.b_title_var, "Nhập tên sách..."), ("Tác giả:", self.b_author_var, "Nhập tên tác giả...")]):
@@ -106,8 +78,8 @@ class BooksView(ctk.CTkFrame):
         btn_grid.pack(fill="x", pady=(0, 8))
         btn_grid.grid_columnconfigure((0, 1), weight=1)
         for text, variant, cmd, r, c, extra in [
-            ("Thêm Mới", "primary", self.add_book, 0, 0, {}),
-            ("Cập Nhật", "orange", self.update_book, 0, 1, {}),
+            ("Thêm Mới", "primary", lambda: self._save_book(False), 0, 0, {}),
+            ("Cập Nhật", "orange", lambda: self._save_book(True), 0, 1, {}),
             ("Xóa Sách", "danger", self.delete_book, 1, 0, {}),
             ("Làm Mới", "secondary", self.clear_form, 1, 1, {"font": ctk.CTkFont(size=12)}),
         ]:
@@ -116,11 +88,10 @@ class BooksView(ctk.CTkFrame):
         history_box = ctk.CTkFrame(right_card, fg_color="transparent")
         history_box.pack(fill="both", expand=True, pady=(10, 4))
         ctk.CTkLabel(history_box, text="Lịch Sử Mượn Của Sách Này:", font=ctk.CTkFont(size=12, weight="bold"), text_color=THEME["text_primary"]).pack(anchor="w", pady=(0, 4))
-        hist_box, self.history_tree = build_treeview(
-            history_box, ("member", "borrow_date", "return_date", "status"),
-            headings=["Độc Giả", "Ngày Mượn", "Ngày Trả", "Trạng Thái"],
-            widths=[120, 80, 80, 80], anchors=["w", "center", "center", "center"], height=4,
-        )
+        hist_box, self.history_tree = build_treeview(history_box, [
+            ("member", "Độc Giả", 120, "w"), ("borrow_date", "Ngày Mượn", 80, "center"),
+            ("return_date", "Ngày Trả", 80, "center"), ("status", "Trạng Thái", 80, "center"),
+        ], height=4)
         hist_box.pack(fill="both", expand=True)
 
     def _reset_cover(self, text="Chưa có ảnh bìa\n(Chọn sách hoặc bấm Chọn Ảnh)"):
@@ -136,8 +107,7 @@ class BooksView(ctk.CTkFrame):
             self.display_cover_image(fpath, is_local=True)
 
     def remove_cover_image(self):
-        self.selected_local_image = None
-        self.current_cover_url = ""
+        self.selected_local_image, self.current_cover_url = None, ""
         self.display_cover_image(None)
 
     def display_cover_image(self, img_source, is_local=False):
@@ -167,15 +137,12 @@ class BooksView(ctk.CTkFrame):
             self._reset_cover("Lỗi hiển thị ảnh bìa")
 
     def refresh_categories(self):
-        cat_ctrl = getattr(self.app, "controllers", {}).get("category")
+        cat_ctrl = resolve_ctrl(self.app, "category")
         cats = cat_ctrl.get_category_names() if cat_ctrl else []
         if cats:
             self.b_cat_combo.configure(values=cats)
-            cur = self.b_cat_var.get().strip()
-            chosen = cur if cur in cats else cats[0]
-            self.b_cat_combo.set(chosen)
-            if cur not in cats:
-                self.b_cat_var.set(chosen)
+            if self.b_cat_var.get().strip() not in cats:
+                self.b_cat_var.set(cats[0])
         else:
             self.b_cat_combo.configure(values=["(Chưa có thể loại)"])
             self.b_cat_combo.set("(Chưa có thể loại)")
@@ -184,105 +151,78 @@ class BooksView(ctk.CTkFrame):
     def load_data(self):
         self.refresh_categories()
         ctrl = self._ctrl()
-        if not ctrl or (hasattr(self.app, "db") and self.app.db.connection_error):
+        if not ctrl:
             return
-        self.tree.delete(*self.tree.get_children())
-        self.books_cache = {}
-        for r in ctrl.get_books(self.b_search_var.get().strip()):
-            self.books_cache[r["id"]] = r
-            self.tree.insert("", "end", values=(r["id"], r["title"], r["author"], r["category"], r["total"], r["available"], "Có" if r.get("cover_image") else "-"))
+        books = ctrl.get_books(self.b_search_var.get().strip())
+        self.books_cache = {r["id"]: r.get("cover_image") for r in books}
+        fill_tree(self.tree, [
+            (r["id"], r["title"], r["author"], r["category"], r["total"], r["available"], "Có" if r.get("cover_image") else "-")
+            for r in books
+        ])
 
     def on_select(self, _):
-        sel = self.tree.selection()
-        if not sel:
+        v = selected_row(self.tree)
+        if not v:
             return
-        v = self.tree.item(sel[0])["values"]
         b_id = int(v[0])
         self.b_id_var.set(str(b_id))
         self.b_title_var.set(v[1])
         self.b_author_var.set(v[2])
         self.b_cat_var.set(str(v[3]))
-        self.b_cat_combo.set(str(v[3]))
         self.b_total_var.set(v[4])
         self.selected_local_image = None
-        self.current_cover_url = self.books_cache.get(b_id, {}).get("cover_image")
+        self.current_cover_url = self.books_cache.get(b_id)
         self.display_cover_image(self.current_cover_url)
         self.load_book_history(b_id)
 
     def load_book_history(self, book_id):
-        self.history_tree.delete(*self.history_tree.get_children())
-        borrow_ctrl = getattr(self.app, "controllers", {}).get("borrow")
-        if not borrow_ctrl:
-            return
-        for h in borrow_ctrl.get_borrows_by_book(book_id):
-            self.history_tree.insert("", "end", values=(h["member_name"], h["borrow_date"], h["return_date"] or "-", h["display_status"]))
+        borrow_ctrl = resolve_ctrl(self.app, "borrow")
+        rows = [(h["member_name"], h["borrow_date"], h["return_date"] or "-", h["display_status"]) for h in borrow_ctrl.get_borrows_by_book(book_id)] if borrow_ctrl else []
+        fill_tree(self.history_tree, rows)
 
     def clear_form(self):
-        self.b_id_var.set("")
-        self.b_title_var.set("")
-        self.b_author_var.set("")
-        self.b_total_var.set("1")
-        self.selected_local_image = None
-        self.current_cover_url = None
+        for var, val in [(self.b_id_var, ""), (self.b_title_var, ""), (self.b_author_var, ""), (self.b_total_var, "1")]:
+            var.set(val)
+        self.selected_local_image = self.current_cover_url = None
         self.display_cover_image(None)
         self.history_tree.delete(*self.history_tree.get_children())
-        if self.tree.selection():
-            self.tree.selection_remove(self.tree.selection())
+        self.tree.selection_remove(*self.tree.selection())
         self.refresh_categories()
 
-    def add_book(self):
-        ctrl = self._ctrl()
-        cat_val = self.b_cat_combo.get().strip()
-        if not cat_val or cat_val == "(Chưa có thể loại)":
-            messagebox.showwarning("Lỗi", "Vui lòng chọn thể loại sách hợp lệ hoặc thêm thể loại tại mục Thể Loại Sách.")
-            return
-        cover_url = None
-        if self.selected_local_image:
-            ok_up, cover_url, up_msg = ctrl.upload_cover(self.selected_local_image)
-            if not ok_up:
-                messagebox.showwarning("Lỗi", f"Tải ảnh bìa thất bại: {up_msg}")
-                return
-        ok, msg = ctrl.add_book(self.b_title_var.get(), self.b_author_var.get(), cat_val, self.b_total_var.get(), cover_image=cover_url)
-        if not ok:
-            messagebox.showwarning("Lỗi", msg)
-            return
+    def _refresh(self):
         self.clear_form()
         self.load_data()
         self.app.refresh_stats()
 
-    def update_book(self):
+    def _save_book(self, is_update=False):
         ctrl = self._ctrl()
         b_id = self.b_id_var.get()
         cat_val = self.b_cat_combo.get().strip()
         if not cat_val or cat_val == "(Chưa có thể loại)":
-            messagebox.showwarning("Lỗi", "Vui lòng chọn thể loại sách hợp lệ.")
+            messagebox.showwarning("Lỗi", "Vui lòng chọn thể loại sách hợp lệ." if is_update else "Vui lòng chọn thể loại sách hợp lệ hoặc thêm thể loại tại mục Thể Loại Sách.")
             return
-        cover_url = self.current_cover_url
+        cover_url = self.current_cover_url if is_update else None
         if self.selected_local_image:
-            ok_up, cover_url, up_msg = ctrl.upload_cover(self.selected_local_image, book_id=b_id)
+            ok_up, cover_url, up_msg = ctrl.upload_cover(self.selected_local_image, **({"book_id": b_id} if is_update else {}))
             if not ok_up:
                 messagebox.showwarning("Lỗi", f"Tải ảnh bìa thất bại: {up_msg}")
                 return
-        ok, msg = ctrl.update_book(b_id, self.b_title_var.get(), self.b_author_var.get(), cat_val, self.b_total_var.get(), cover_image=cover_url)
+        args = (self.b_title_var.get(), self.b_author_var.get(), cat_val, self.b_total_var.get())
+        ok, msg = ctrl.update_book(b_id, *args, cover_image=cover_url) if is_update else ctrl.add_book(*args, cover_image=cover_url)
         if not ok:
             messagebox.showwarning("Lỗi", msg)
             return
-        self.clear_form()
-        self.load_data()
-        self.app.refresh_stats()
+        self._refresh()
 
     def delete_book(self):
-        ctrl = self._ctrl()
         b_id = self.b_id_var.get()
         if not b_id:
             messagebox.showwarning("Lỗi", "Hãy chọn sách cần xóa.")
             return
         if not messagebox.askyesno("Xác nhận", "Xóa sách này khỏi kho?"):
             return
-        ok, msg = ctrl.delete_book(b_id)
+        ok, msg = self._ctrl().delete_book(b_id)
         if not ok:
             messagebox.showerror("Lỗi", msg)
             return
-        self.clear_form()
-        self.load_data()
-        self.app.refresh_stats()
+        self._refresh()

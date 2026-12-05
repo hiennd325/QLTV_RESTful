@@ -3,21 +3,14 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from client.theme import THEME, RADIUS
-from client.widgets import make_button
+from client.widgets import BaseViewMixin, CARD_OPTS, INP_KW, make_button
 
 
-class LoginView(ctk.CTkFrame):
-    def __init__(self, parent, app, controller=None):
-        super().__init__(parent, fg_color="transparent")
-        self.app = app
-        self.controller = controller or getattr(app, "controllers", {}).get("user")
-        self.setup_ui()
+class LoginView(BaseViewMixin, ctk.CTkFrame):
+    _ctrl_key = "user"
 
     def setup_ui(self):
-        card = ctk.CTkFrame(
-            self, fg_color=THEME["card_bg"], corner_radius=RADIUS["card"],
-            border_color=THEME["card_border"], border_width=1, width=420, height=400,
-        )
+        card = ctk.CTkFrame(self, **CARD_OPTS, width=420, height=400)
         card.pack_propagate(False)
         card.place(relx=0.5, rely=0.5, anchor="center")
 
@@ -30,32 +23,28 @@ class LoginView(ctk.CTkFrame):
         form.pack(fill="x", padx=36, pady=(0, 32))
 
         self.username_var, self.password_var = tk.StringVar(), tk.StringVar()
-        entry_opts = dict(
-            height=40, fg_color=THEME["input_bg"], border_color=THEME["input_border"],
-            border_width=1, corner_radius=RADIUS["input"], text_color=THEME["text_primary"],
-        )
-
-        ctk.CTkLabel(form, text="Tên đăng nhập:", font=ctk.CTkFont(size=12, weight="bold"), text_color=THEME["text_secondary"]).pack(anchor="w", pady=(0, 4))
-        self.username_entry = ctk.CTkEntry(form, textvariable=self.username_var, placeholder_text="Nhập tên đăng nhập...", **entry_opts)
-        self.username_entry.pack(fill="x", pady=(0, 14))
+        entry_opts, entries = {**INP_KW, "height": 40}, []
+        for lbl, var, ph, pady, kw in [
+            ("Tên đăng nhập:", self.username_var, "Nhập tên đăng nhập...", (0, 14), {}),
+            ("Mật khẩu:", self.password_var, "Nhập mật khẩu...", (0, 20), {"show": "*"}),
+        ]:
+            ctk.CTkLabel(form, text=lbl, font=ctk.CTkFont(size=12, weight="bold"), text_color=THEME["text_secondary"]).pack(anchor="w", pady=(0, 4))
+            e = ctk.CTkEntry(form, textvariable=var, placeholder_text=ph, **entry_opts, **kw)
+            e.pack(fill="x", pady=pady)
+            entries.append(e)
+        self.username_entry, self.password_entry = entries
         self.username_entry.bind("<Return>", lambda _: self.password_entry.focus())
-
-        ctk.CTkLabel(form, text="Mật khẩu:", font=ctk.CTkFont(size=12, weight="bold"), text_color=THEME["text_secondary"]).pack(anchor="w", pady=(0, 4))
-        self.password_entry = ctk.CTkEntry(form, textvariable=self.password_var, show="*", placeholder_text="Nhập mật khẩu...", **entry_opts)
-        self.password_entry.pack(fill="x", pady=(0, 20))
         self.password_entry.bind("<Return>", lambda _: self.do_login())
 
         make_button(form, "Đăng Nhập Ngay", self.do_login, height=44, font_size=14).pack(fill="x")
 
     def do_login(self):
-        self.controller = self.controller or getattr(self.app, "controllers", {}).get("user")
-        user, msg = self.controller.login(self.username_var.get(), self.password_var.get())
+        user, msg = self._ctrl().login(self.username_var.get(), self.password_var.get())
         if not user:
             messagebox.showerror("Đăng nhập thất bại", msg)
             return
         self.password_var.set("")
-        if hasattr(self.app, "on_login_success"):
-            self.app.on_login_success(user)
+        self.app.on_login_success(user)
 
     def load_data(self):
         self.username_var.set("")
