@@ -44,6 +44,11 @@ SMTP_PASSWORD=""
 API_BASE_URL=http://127.0.0.1:8080
 ```
 
+> **Gmail SMTP:** bật Xác minh 2 bước cho tài khoản Google, tạo **App Password** (16 ký tự) rồi dùng làm `SMTP_PASSWORD`; `SMTP_EMAIL` là địa chỉ Gmail đầy đủ. Không dùng mật khẩu đăng nhập Google thông thường. Sau khi điền `.env`, khởi động lại server và kiểm tra bằng:
+> ```bash
+> python -m scripts.test_mail nguoinhan@example.com
+> ```
+
 ### 3. Khởi tạo dữ liệu mẫu (Tùy chọn):
 ```bash
 python -m scripts.reset_db
