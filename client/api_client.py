@@ -230,16 +230,42 @@ class BorrowAPIController(_BaseController):
         return self._post(f"/api/borrows/{borrow_id}/return", "Đã trả sách thành công.", "Lỗi khi trả sách.", ok_statuses=(200,))
 
 
-class OverdueAPIController(_BaseController):
-    def get_overdue_data(self):
-        data = self.api.get_json("/api/overdue", default={})
-        return data.get("items", []), data.get("total_fine", 0)
+class FineAPIController(_BaseController):
+    def get_fines(self, keyword=None, status=None):
+        params = {}
+        if keyword:
+            params["keyword"] = keyword
+        if status:
+            params["status"] = status
+        return self.api.get_json("/api/fines", params=params or None, default=[])
+
+    def get_summary(self):
+        return self.api.get_json("/api/fines/summary", default={})
+
+    def get_history(self, member_id=None, limit=100):
+        params = {"limit": limit}
+        if member_id:
+            params["member_id"] = member_id
+        return self.api.get_json("/api/fines/history", params=params, default=[])
+
+    def confirm_payment(self, fine_id, note=None):
+        return self._post(f"/api/fines/{fine_id}/pay", "Xác nhận nộp phạt thành công.",
+                          "Không thể xác nhận nộp phạt.", json={"note": note} if note else {})
+
+    def cancel_fine(self, fine_id, note=None):
+        return self._post(f"/api/fines/{fine_id}/cancel", "Đã hủy phiếu phạt.",
+                          "Không thể hủy phiếu phạt.", json={"note": note} if note else {})
+
+    def backfill_fines(self):
+        return self._post("/api/fines/backfill", "Đã đồng bộ phiếu phạt cũ.",
+                          "Không thể đồng bộ phiếu phạt cũ.")
 
     def send_single_reminder_async(self, recipient, name, book_title, due_date, fine_str, callback):
         def task():
             try:
                 digits = "".join(ch for ch in str(fine_str) if ch.isdigit()) if fine_str else ""
-                payload = {"recipient": recipient, "name": name, "book_title": book_title, "due_date": str(due_date), "fine": int(digits) if digits else None}
+                payload = {"recipient": recipient, "name": name, "book_title": book_title,
+                           "due_date": str(due_date), "fine": int(digits) if digits else None}
                 return self.api.request("POST", "/api/overdue/send-reminder", json=payload).status_code == 200, recipient
             except Exception:
                 return False, recipient

@@ -13,7 +13,7 @@
 | **2** | **Thành viên 2** | **Quản lý Kho Sách & Tồn Kho (Books & Inventory)** | `backend/routers/catalog.py` *(`/api/books`)*<br>`backend/models/book.py` | `books` | ⭐⭐⭐ |
 | **3** | **Thành viên 3** | **Quản lý Thể Loại Sách & Đồng Bộ Danh Mục (Categories)** | `backend/routers/catalog.py` *(`/api/categories`)*<br>`backend/models/category.py` | `categories`<br>*(liên kết `books`)* | ⭐⭐⭐ |
 | **4** | **Thành viên 4** | **Quản lý Độc Giả & Hồ Sơ Bạn Đọc (Members)** | `backend/routers/catalog.py` *(`/api/members`)*<br>`backend/models/member.py` | `members`<br>*(liên kết `borrows`)* | ⭐⭐⭐ |
-| **5** | **Thành viên 5** | **Mượn - Trả Sách, Xử Lý Quá Hạn, Tiền Phạt & Email Nhắc Nhở (Borrows & Overdue)** | `backend/routers/circulation.py`<br>`backend/models/borrow.py`<br>`backend/core.py` *(mailer)* | `borrows`<br>*(liên kết `books`, `members`)* | ⭐⭐⭐⭐⭐ |
+| **5** | **Thành viên 5** | **Mượn - Trả Sách, Quá Hạn, Tiền Phạt, Phiếu Phạt & Email Nhắc Nhở (Borrows, Fines & Overdue)** | `backend/routers/circulation.py`<br>`backend/routers/fines.py`<br>`backend/models/borrow.py`<br>`backend/models/fine.py`<br>`backend/core.py` *(mailer)* | `borrows`, `fine_receipts`<br>*(liên kết `books`, `members`)* | ⭐⭐⭐⭐⭐ |
 | **6** | **Thành viên 6** | **Dashboard, Thống Kê Báo Cáo & Kiểm Thử Tự Động (Reports & Testing)** | `backend/routers/analytics.py`<br>`backend/models/report.py`<br>`backend/database.py`<br>`backend/main.py`<br>`tests/test_api.py` | Tất cả các bảng | ⭐⭐⭐⭐ |
 
 ---
@@ -229,7 +229,9 @@
 
 ---
 
-### 5. THÀNH VIÊN 5: MƯỢN - TRẢ SÁCH, QUÁ HẠN, TIỀN PHẠT & EMAIL NHẮC NHỞ (BORROWS & OVERDUE)
+### 5. THÀNH VIÊN 5: MƯỢN - TRẢ SÁCH, QUÁ HẠN, TIỀN PHẠT, PHIẾU PHẠT & EMAIL NHẮC NHỞ (BORROWS, FINES & OVERDUE)
+
+> **UI (client):** một màn hình gộp duy nhất "Quá Hạn & Phiếu Phạt" (`client/views/fines_view.py`); không còn màn hình Overdue riêng.
 
 #### a. Chức năng đảm nhiệm
 - **Tra cứu phiếu mượn (`GET /api/borrows`, `GET /api/borrows/book/{book_id}`, `GET /api/borrows/member/{member_id}`)**: Xem toàn bộ phiếu mượn (có tìm kiếm `keyword`) hoặc lọc lịch sử mượn theo từng đầu sách / từng độc giả.
@@ -242,11 +244,20 @@
   - Tự động cộng trả lại sách vào kho: `books.available += 1`.
   - **Tính tiền phạt trễ hạn**: So sánh ngày trả thực tế với hạn trả. Nếu trễ `N` ngày thì tính `fine_amount = N * FINE_PER_DAY` (lấy từ `config.py`).
   - Đổi trạng thái phiếu thành `returned`.
+  - **Chốt phiếu phạt**: nếu `fine_amount > 0`, gọi `FineModel.create_from_borrow(borrow_id, fine, overdue_days)` để tạo hoặc **cập nhật phiếu `unpaid` hiện có** với số tiền/số ngày thực tế (không tạo trùng) và snapshot `member_email`/tên/sách/hạn trả. Response trả sách giữ nguyên shape cũ (`borrow_id`, `return_date`, `overdue_days`, `fine_amount`, `message`); lỗi tạo/chốt phiếu phạt chỉ được log, không làm fail trả sách.
 - **Gia hạn sách (`POST /api/borrows/{id}/renew`)**: Tăng ngày hẹn trả nếu chưa quá hạn.
 - **Danh sách quá hạn & Tiền phạt (`GET /api/overdue`)**:
-  - Lọc toàn bộ phiếu có `status = 'borrowed'` và `due_date < CURRENT_DATE()`.
-  - Tính số ngày quá hạn và tiền phạt tạm tính theo thời gian thực.
-  - Thống kê tổng số phiếu quá hạn và tổng tiền phạt đang nợ.
+  - Lọc toàn bộ phiếu có `status = 'borrowed'` và `due_date < CURRENT_DATE()` (live).
+  - Tính số ngày quá hạn và tiền phạt tạm tính theo thời gian thực; thống kê tổng số phiếu quá hạn và tổng tiền phạt đang nợ.
+  - Endpoint tương thích ngược; có đồng bộ phiếu phạt best-effort (try/except + log) trước khi trả về.
+- **Quản lý phiếu phạt (`/api/fines`)** (đồng bộ idempotent, tự tạo/làm mới phiếu cho mọi phiếu mượn đang quá hạn `borrowed & due_date < today`):
+  - `GET /api/fines?keyword=&status=`: chạy đồng bộ rồi trả danh sách phiếu phạt (tìm theo mã phiếu/mã mượn/tên độc giả/tên sách).
+  - `GET /api/fines/summary`: chạy đồng bộ rồi tổng hợp số lượng/tổng tiền theo trạng thái `unpaid/paid/cancelled`.
+  - `GET /api/fines/history?member_id=&limit=`: lịch sử phiếu đã thu.
+  - `POST /api/fines/backfill`: đồng bộ thủ công (idempotent) — dọn phiếu `unpaid` không còn áp dụng, chốt phiếu đã trả có phạt, tạo phiếu thiếu cho phiếu đã trả có phạt và cho phiếu đang quá hạn chưa có phiếu, làm mới `overdue_days`/`fine_amount`/snapshot (`member_email`, tên, hạn trả).
+  - `GET /api/fines/{id}`: chi tiết phiếu phạt (gồm `member_email`, `overdue_days`).
+  - `POST /api/fines/{id}/pay`: xác nhận thu phạt (chỉ khi `unpaid`, lưu `paid_at`, `paid_by`, `note`).
+  - `POST /api/fines/{id}/cancel`: hủy phiếu phạt (chỉ khi `unpaid`).
 - **Gửi Email nhắc nhở (`POST /api/overdue/send-reminder`, `POST /api/overdue/send-bulk`)**:
   - Gửi email nhắc nhở riêng lẻ hoặc hàng loạt cho các độc giả đến hạn / quá hạn thông qua `backend/core.py` (`send_reminder_email`) chạy nền với `BackgroundTasks`.
 
@@ -267,12 +278,13 @@
 [Client] ──> POST /api/borrows/7/return
    │
    ▼
-[models/borrow.py: return_book]
+[routers/circulation.py + models/borrow.py: mark_returned]
    ├── Lấy due_date. Overdue days = max(0, (today - due_date).days)
    ├── fine_amount = overdue_days * FINE_PER_DAY (ví dụ: 3 ngày * 5000 = 15000 VNĐ)
    ├── UPDATE borrows SET return_date=today, fine_amount=..., status='returned' WHERE id=7;
    ├── UPDATE books SET available = available + 1 WHERE id = borrow.book_id;
-   └── Trả về thông tin phiếu trả và tiền phạt.
+   ├── Nếu fine_amount > 0: FineModel.create_from_borrow(...) -> tạo fine_receipts (unpaid)
+   └── Trả về thông tin phiếu trả và tiền phạt (response shape không đổi).
 
 --- 3. LUỒNG DANH SÁCH QUÁ HẠN & GỬI EMAIL ---
 [Client] ──> GET /api/overdue
@@ -289,12 +301,12 @@
 ```
 
 #### c. File phụ trách
-- Router: `backend/routers/circulation.py` (`/api/borrows`, `/api/overdue`)
-- Model: `backend/models/borrow.py` (phối hợp cập nhật `backend/models/book.py`)
+- Router: `backend/routers/circulation.py` (`/api/borrows`, `/api/overdue`), `backend/routers/fines.py` (`/api/fines`)
+- Model: `backend/models/borrow.py` (phối hợp cập nhật `backend/models/book.py`), `backend/models/fine.py` (`fine_receipts`)
 - Email: `backend/core.py` (`send_reminder_email`)
-- Schema: `BorrowCreate`, `BorrowRenew`, `EmailReminderRequest` trong `backend/schemas.py`
+- Schema: `BorrowCreate`, `BorrowRenew`, `EmailReminderRequest`, `FinePayRequest`, `FineCancelRequest` trong `backend/schemas.py`
 - Cấu hình: `config.py` (biến `FINE_PER_DAY` / `fine_per_day`, cấu hình SMTP)
-- Test liên quan: `tests/test_api.py` (Method `test_06_borrow_and_return_flow`, `test_07_overdue_and_emails`)
+- Test liên quan: `tests/test_api.py` (Method `test_06_borrow_and_return_flow`, `test_07_overdue_and_emails`, `test_10_fines_flow`)
 
 #### d. Bảng DB liên quan
 - **Bảng `borrows`**:
@@ -307,6 +319,14 @@
   - `fine_amount`: Tiền phạt (INT, mặc định 0)
   - `renew_count`: Số lần gia hạn (INT, mặc định 0)
   - `status`: Trạng thái (`borrowed` hoặc `returned`)
+- **Bảng `fine_receipts`**:
+  - `id`: Khóa chính (INT, Auto Increment)
+  - `borrow_id`: Khóa ngoại -> `borrows(id)` (UNIQUE, `ON DELETE SET NULL`)
+  - `member_id`: Khóa ngoại -> `members(id)` (`ON DELETE SET NULL`)
+  - `member_name`, `book_title`: snapshot thông tin tại thời điểm lập phiếu
+  - `due_date`, `fine_amount`: hạn trả và số tiền phạt
+  - `status`: `unpaid` / `paid` / `cancelled`
+  - `paid_at`, `paid_by`, `note`, `created_at`: thông tin thu/hủy và thời gian
 - **Bảng `books`**: Tự động trừ/cộng cột `available`.
 
 #### e. Cần học gì & Học ở đâu?

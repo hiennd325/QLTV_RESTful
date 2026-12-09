@@ -1,8 +1,11 @@
 """
 Kiểm thử toàn diện RESTful API cho LibMaster (new_python)
 """
+import time
 import unittest
+from datetime import date, timedelta
 from fastapi.testclient import TestClient
+from backend.core import get_db
 from backend.main import app
 
 
@@ -360,6 +363,202 @@ class TestLibraryAPI(unittest.TestCase):
         # 7. Xóa user mới tạo -> 200
         r_del = self.client.delete(f"/api/users/{new_uid}", headers=self.admin_headers)
         self.assertEqual(r_del.status_code, 200)
+
+    def test_10_fines_flow(self):
+        uid = int(time.time() * 1000)
+        db = get_db()
+        book_id = member_id = borrow_id = None
+        borrow2_id = borrow_ontime_id = None
+        fine_id = fine2_id = None
+        created_ids = []
+        try:
+            # 1) Create book + member with unique names
+            r_b = self.client.post("/api/books", json={
+                "title": f"Sách Phạt API {uid}",
+                "author": "Tác Giả Phạt",
+                "category": "Công Nghệ",
+                "total": 3,
+            }, headers=self.staff_headers)
+            self.assertEqual(r_b.status_code, 201)
+            book_id = r_b.json()["data"]["book_id"]
+
+            r_m = self.client.post("/api/members", json={
+                "name": f"Độc Giả Phạt {uid}",
+                "email": f"fine_{uid}@example.com",
+                "phone": "0900009999",
+            }, headers=self.staff_headers)
+            self.assertEqual(r_m.status_code, 201)
+            member_id = r_m.json()["data"]["member_id"]
+
+            # 2) Borrow (will become overdue)
+            r_borrow = self.client.post("/api/borrows", json={
+                "book_id": book_id,
+                "member_id": member_id,
+                "days": 14,
+            }, headers=self.staff_headers)
+            self.assertEqual(r_borrow.status_code, 201)
+            borrow_id = r_borrow.json()["data"]["borrow_id"]
+
+            # 2b) A fresh on-time borrow must NOT get an auto-created receipt
+            r_ontime = self.client.post("/api/borrows", json={
+                "book_id": book_id,
+                "member_id": member_id,
+                "days": 14,
+            }, headers=self.staff_headers)
+            self.assertEqual(r_ontime.status_code, 201)
+            borrow_ontime_id = r_ontime.json()["data"]["borrow_id"]
+            r_ontime_fines = self.client.get(f"/api/fines?keyword={borrow_ontime_id}", headers=self.staff_headers)
+            self.assertEqual(r_ontime_fines.status_code, 200)
+            self.assertFalse(any(f.get("borrow_id") == borrow_ontime_id for f in r_ontime_fines.json()),
+                             "Phiếu mượn chưa quá hạn không được tự tạo phiếu phạt")
+
+            # 3) Force overdue directly in DB
+            overdue_due = (date.today() - timedelta(days=3)).strftime("%Y-%m-%d")
+            db.execute("UPDATE borrows SET due_date=%s WHERE id=%s", (overdue_due, borrow_id))
+
+            # 4) Auto-sync: before returning, an unpaid receipt must already exist
+            r_list = self.client.get("/api/fines?status=unpaid", headers=self.staff_headers)
+            self.assertEqual(r_list.status_code, 200)
+            fines = r_list.json()
+            self.assertIsInstance(fines, list)
+            receipt = next((f for f in fines if f.get("borrow_id") == borrow_id), None)
+            self.assertIsNotNone(receipt, f"Không tìm thấy phiếu phạt tự tạo cho borrow_id={borrow_id}")
+            fine_id = receipt["id"]
+            created_ids.append(fine_id)
+            self.assertEqual(receipt["status"], "unpaid")
+            self.assertGreaterEqual(int(receipt.get("overdue_days") or 0), 3)
+            self.assertGreater(int(receipt.get("fine_amount") or 0), 0)
+            self.assertTrue(receipt.get("member_email"))
+
+            # 5) Return; fine must be > 0 and the SAME receipt is finalized (not duplicated)
+            r_ret = self.client.post(f"/api/borrows/{borrow_id}/return", headers=self.staff_headers)
+            self.assertEqual(r_ret.status_code, 200)
+            ret = r_ret.json()
+            self.assertEqual(ret["borrow_id"], borrow_id)
+            self.assertGreater(ret["fine_amount"], 0)
+            self.assertGreaterEqual(ret["overdue_days"], 1)
+            expected_fine = ret["fine_amount"]
+            expected_days = ret["overdue_days"]
+
+            r_list2 = self.client.get(f"/api/fines?keyword={borrow_id}", headers=self.staff_headers)
+            self.assertEqual(r_list2.status_code, 200)
+            same_receipts = [f for f in r_list2.json() if f.get("borrow_id") == borrow_id]
+            self.assertEqual(len(same_receipts), 1, "Không được tạo trùng phiếu phạt khi trả sách")
+            finalized = same_receipts[0]
+            self.assertEqual(finalized["id"], fine_id)
+            self.assertEqual(finalized["status"], "unpaid")
+            self.assertEqual(int(finalized.get("overdue_days") or 0), int(expected_days))
+            self.assertEqual(int(finalized.get("fine_amount") or 0), int(expected_fine))
+            self.assertTrue(finalized.get("member_email"))
+
+            # 6) Summary
+            r_sum = self.client.get("/api/fines/summary", headers=self.staff_headers)
+            self.assertEqual(r_sum.status_code, 200)
+            summary = r_sum.json()
+            for key in ("unpaid_count", "unpaid_amount", "paid_count", "paid_amount", "cancelled_count"):
+                self.assertIn(key, summary)
+            self.assertGreaterEqual(summary["unpaid_count"], 1)
+            self.assertGreaterEqual(summary["unpaid_amount"], expected_fine)
+
+            # 7) Pay fine
+            r_pay = self.client.post(f"/api/fines/{fine_id}/pay", json={"note": "Đã thu test"}, headers=self.staff_headers)
+            self.assertEqual(r_pay.status_code, 200)
+            pay_body = r_pay.json()
+            self.assertTrue(pay_body["success"])
+            paid = pay_body["data"]
+            self.assertEqual(paid["status"], "paid")
+            self.assertTrue(paid.get("paid_by"))
+            self.assertTrue(paid.get("paid_at"))
+
+            # 8) Paying again -> 400
+            r_pay2 = self.client.post(f"/api/fines/{fine_id}/pay", json={}, headers=self.staff_headers)
+            self.assertEqual(r_pay2.status_code, 400)
+
+            # 9) History contains this fine
+            r_hist = self.client.get(f"/api/fines/history?member_id={member_id}", headers=self.staff_headers)
+            self.assertEqual(r_hist.status_code, 200)
+            hist = r_hist.json()
+            self.assertIsInstance(hist, list)
+            self.assertTrue(any(item.get("id") == fine_id for item in hist))
+
+            # 10) Backfill: delete receipt then backfill recreates it for this returned borrow
+            db.execute("DELETE FROM fine_receipts WHERE id=%s", (fine_id,))
+            r_backfill = self.client.post("/api/fines/backfill", headers=self.staff_headers)
+            self.assertEqual(r_backfill.status_code, 200)
+            bf = r_backfill.json()
+            self.assertTrue(bf["success"])
+            self.assertGreaterEqual(bf["data"]["created"], 1)
+            r_list3 = self.client.get(f"/api/fines?keyword={borrow_id}", headers=self.staff_headers)
+            self.assertEqual(r_list3.status_code, 200)
+            recreated = next((f for f in r_list3.json() if f.get("borrow_id") == borrow_id), None)
+            self.assertIsNotNone(recreated, "Backfill phải tạo lại phiếu phạt cho borrow quá hạn đã trả")
+            if recreated:
+                created_ids.append(recreated["id"])
+
+            # Cancel flow (small): create 2nd overdue borrow -> receipt -> cancel -> invalid transitions
+            r_borrow2 = self.client.post("/api/borrows", json={
+                "book_id": book_id,
+                "member_id": member_id,
+                "days": 14,
+            }, headers=self.staff_headers)
+            self.assertEqual(r_borrow2.status_code, 201)
+            borrow2_id = r_borrow2.json()["data"]["borrow_id"]
+            db.execute("UPDATE borrows SET due_date=%s WHERE id=%s", ((date.today() - timedelta(days=2)).strftime("%Y-%m-%d"), borrow2_id))
+            r_ret2 = self.client.post(f"/api/borrows/{borrow2_id}/return", headers=self.staff_headers)
+            self.assertEqual(r_ret2.status_code, 200)
+            self.assertGreater(r_ret2.json()["fine_amount"], 0)
+
+            r_list4 = self.client.get(f"/api/fines?keyword={borrow2_id}", headers=self.staff_headers)
+            self.assertEqual(r_list4.status_code, 200)
+            receipt2 = next((f for f in r_list4.json() if f.get("borrow_id") == borrow2_id), None)
+            self.assertIsNotNone(receipt2)
+            fine2_id = receipt2["id"]
+            created_ids.append(fine2_id)
+
+            r_cancel = self.client.post(f"/api/fines/{fine2_id}/cancel", json={"note": "Hủy test"}, headers=self.staff_headers)
+            self.assertEqual(r_cancel.status_code, 200)
+            cancelled = r_cancel.json()["data"]
+            self.assertEqual(cancelled["status"], "cancelled")
+
+            r_cancel2 = self.client.post(f"/api/fines/{fine2_id}/cancel", json={}, headers=self.staff_headers)
+            self.assertEqual(r_cancel2.status_code, 400)
+            r_pay_cancelled = self.client.post(f"/api/fines/{fine2_id}/pay", json={}, headers=self.staff_headers)
+            self.assertEqual(r_pay_cancelled.status_code, 400)
+        finally:
+            # Cleanup fine receipts first (members/books delete may SET NULL / cascade borrows)
+            cleanup_ids = list({x for x in created_ids if x})
+            for fid in cleanup_ids:
+                try:
+                    db.execute("DELETE FROM fine_receipts WHERE id=%s", (fid,))
+                except Exception:
+                    pass
+            for bid in (borrow_id, borrow2_id, borrow_ontime_id):
+                if bid:
+                    try:
+                        db.execute("DELETE FROM fine_receipts WHERE borrow_id=%s", (bid,))
+                    except Exception:
+                        pass
+            if member_id:
+                try:
+                    db.execute("DELETE FROM fine_receipts WHERE member_id=%s", (member_id,))
+                except Exception:
+                    pass
+            # Return the on-time borrow if still active so book available is restored before delete
+            if borrow_ontime_id:
+                try:
+                    self.client.post(f"/api/borrows/{borrow_ontime_id}/return", headers=self.staff_headers)
+                except Exception:
+                    pass
+            if book_id:
+                try:
+                    self.client.delete(f"/api/books/{book_id}", headers=self.staff_headers)
+                except Exception:
+                    pass
+            if member_id:
+                try:
+                    self.client.delete(f"/api/members/{member_id}", headers=self.staff_headers)
+                except Exception:
+                    pass
 
 
 if __name__ == "__main__":

@@ -38,6 +38,26 @@ CREATE TABLE IF NOT EXISTS `borrows` (
     FOREIGN KEY (`member_id`) REFERENCES `members`(`id`) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS `fine_receipts` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `borrow_id` INT NULL,
+    `member_id` INT NULL,
+    `member_name` VARCHAR(255) NOT NULL,
+    `member_email` VARCHAR(255) DEFAULT NULL,
+    `book_title` VARCHAR(255) NOT NULL,
+    `due_date` DATE NOT NULL,
+    `fine_amount` INT NOT NULL DEFAULT 0,
+    `overdue_days` INT NOT NULL DEFAULT 0,
+    `status` VARCHAR(20) NOT NULL DEFAULT 'unpaid',
+    `paid_at` DATETIME NULL,
+    `paid_by` VARCHAR(100) NULL,
+    `note` VARCHAR(255) NULL,
+    `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY `uq_fine_borrow` (`borrow_id`),
+    FOREIGN KEY (`borrow_id`) REFERENCES `borrows`(`id`) ON DELETE SET NULL,
+    FOREIGN KEY (`member_id`) REFERENCES `members`(`id`) ON DELETE SET NULL
+);
+
 CREATE TABLE IF NOT EXISTS `users` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `username` VARCHAR(50) NOT NULL UNIQUE,

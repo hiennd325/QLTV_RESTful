@@ -6,12 +6,12 @@ from client.theme import THEME, RADIUS
 from client.widgets import make_button
 from client.api_client import (
     APIClient, UserAPIController, BookAPIController, CategoryAPIController,
-    MemberAPIController, BorrowAPIController, OverdueAPIController,
-    DashboardAPIController, ReportAPIController,
+    MemberAPIController, BorrowAPIController,
+    FineAPIController, DashboardAPIController, ReportAPIController,
 )
 from client.views import (
     DashboardView, BooksView, CategoriesView, MembersView,
-    BorrowsView, OverdueView, ReportsView, UsersView, LoginView,
+    BorrowsView, FinesView, ReportsView, UsersView, LoginView,
 )
 
 _VIEW_SPECS = [
@@ -21,7 +21,7 @@ _VIEW_SPECS = [
     ("categories", "Thể Loại Sách", CategoriesView, "category"),
     ("members", "Bạn Đọc", MembersView, "member"),
     ("borrows", "Mượn & Trả Sách", BorrowsView, "borrow"),
-    ("overdue", "Cảnh Báo Quá Hạn", OverdueView, "overdue"),
+    ("fines", "Quá Hạn & Phiếu Phạt", FinesView, "fine"),
     ("reports", "Báo Cáo & Thống Kê", ReportsView, "report"),
     ("users", "Người Dùng", UsersView, "user"),
 ]
@@ -64,7 +64,8 @@ class ModernLibraryApp(ctk.CTk):
         self.controllers = {
             "user": UserAPIController(self.api), "book": BookAPIController(self.api),
             "category": CategoryAPIController(self.api), "member": MemberAPIController(self.api),
-            "borrow": BorrowAPIController(self.api), "overdue": OverdueAPIController(self.api),
+            "borrow": BorrowAPIController(self.api),
+            "fine": FineAPIController(self.api),
             "dashboard": DashboardAPIController(self.api), "report": ReportAPIController(self.api),
         }
 
@@ -183,7 +184,10 @@ class ModernLibraryApp(ctk.CTk):
         is_admin = user.get("role", "staff") == "admin"
         self.user_role_badge.configure(text="ADMIN" if is_admin else "NHÂN VIÊN", text_color=THEME["primary_glow"] if is_admin else THEME["text_secondary"])
         if "users" in self.nav_buttons:
-            self.nav_buttons["users"].grid(row=8, column=0, padx=14, pady=4, sticky="ew") if is_admin else self.nav_buttons["users"].grid_remove()
+            if is_admin:
+                self.nav_buttons["users"].grid()
+            else:
+                self.nav_buttons["users"].grid_remove()
 
         self.sidebar.grid(row=0, column=0, sticky="nsew")
         self.main_container.grid(row=0, column=1, sticky="nsew")

@@ -70,7 +70,7 @@ class BorrowsView(BaseViewMixin, ctk.CTkFrame):
             messagebox.showerror("Lỗi gia hạn", msg)
             return
         messagebox.showinfo("Thành công", msg)
-        self._reload_related("overdue")
+        self._reload_related("fines")
 
     def do_borrow(self):
         ok, msg = self._ctrl().borrow_book(self.borrow_mem_id.get(), self.borrow_book_id.get(), self.borrow_days.get())
@@ -89,4 +89,4 @@ class BorrowsView(BaseViewMixin, ctk.CTkFrame):
             messagebox.showinfo("Thông báo", msg)
             return
         messagebox.showinfo("Hoàn tất", msg)
-        self._reload_related("books", "overdue", stats=True)
+        self._reload_related("books", "fines", stats=True)

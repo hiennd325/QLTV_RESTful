@@ -10,8 +10,8 @@ Dự án chuyển đổi toàn diện hệ thống Quản lý Thư viện sang m
 - **Quản Lý Sách (Books)**: CRUD sách, tìm kiếm theo từ khóa/mã, cập nhật tồn kho tự động, thống kê tồn kho (`/api/books/stats/inventory`), upload ảnh bìa sách (phục vụ tĩnh qua `/uploads`).
 - **Quản Lý Thể Loại (Categories)**: CRUD thể loại, đồng bộ tên thể loại trong toàn bộ sách liên quan, bảo vệ không cho xóa thể loại nếu còn sách.
 - **Quản Lý Độc Giả (Members)**: CRUD bạn đọc, tự động đếm số sách đang mượn (`active_borrows`).
-- **Quy Trình Mượn / Trả (Borrows)**: Ghi nhận mượn sách, tự động trừ số lượng sách sẵn có, gia hạn phiếu mượn (`POST /api/borrows/{borrow_id}/renew`), ghi nhận trả sách, tính số ngày quá hạn và tiền phạt theo ngày (`fine_per_day`).
-- **Cảnh Báo Quá Hạn & Gửi Email (Overdue)**: Danh sách phiếu mượn quá hạn, tiền phạt tích lũy, gửi email nhắc nhở đơn lẻ hoặc hàng loạt qua SMTP (chạy ngầm bất đồng bộ Background Tasks).
+- **Quy Trình Mượn / Trả (Borrows)**: Ghi nhận mượn sách, tự động trừ số lượng sách sẵn có, gia hạn phiếu mượn (`POST /api/borrows/{borrow_id}/renew`), ghi nhận trả sách, tính số ngày quá hạn và tiền phạt theo ngày (`fine_per_day`), đồng thời chốt (finalize) số tiền/số ngày trên phiếu phạt tương ứng.
+- **Quá Hạn & Phiếu Phạt (Fines, màn hình gộp)**: Một màn hình duy nhất "Quá Hạn & Phiếu Phạt" để theo dõi phiếu quá hạn, xem/thu/hủy phiếu phạt và gửi email nhắc nhở đơn lẻ/hàng loạt. Phiếu phạt được **tự tạo/làm mới** cho mọi phiếu mượn đang quá hạn (`status='borrowed' AND due_date < today`) khi đồng bộ; `GET /api/fines`, `GET /api/fines/summary` và `GET /api/overdue` đều kích hoạt đồng bộ (overdue là best-effort).
 - **Dashboard & Báo Cáo (Dashboard & Reports)**: Tổng quan số liệu tức thời, danh sách mượn gần nhất, KPIs, Top sách và Top thể loại được mượn nhiều nhất, xuất báo cáo Excel/PDF (`GET /api/reports/export/excel`, `GET /api/reports/export/pdf`).
 - **Tài Liệu API Trực Quan**: Tự động sinh Swagger UI (`/docs`) và ReDoc (`/redoc`).
 
@@ -163,9 +163,22 @@ python -m unittest discover tests
 ### ⏰ Quá Hạn & Email (Overdue)
 | Phương thức | Endpoint | Mô tả | Quyền |
 |---|---|---|---|
-| `GET` | `/api/overdue` | Danh sách phiếu quá hạn & tổng phạt | Đã đăng nhập |
+| `GET` | `/api/overdue` | Danh sách phiếu quá hạn (live) & tổng phạt; best-effort đồng bộ phiếu phạt. Endpoint tương thích ngược. | Đã đăng nhập |
 | `POST` | `/api/overdue/send-reminder` | Gửi email nhắc nhở đơn lẻ | Đã đăng nhập |
 | `POST` | `/api/overdue/send-bulk` | Gửi email nhắc nhở hàng loạt | Đã đăng nhập |
+
+### 💸 Phiếu Phạt (Fines)
+| Phương thức | Endpoint | Mô tả | Quyền |
+|---|---|---|---|
+| `GET` | `/api/fines` | Danh sách phiếu phạt (hỗ trợ `keyword`, `status`); chạy đồng bộ trước khi trả về | Đã đăng nhập |
+| `GET` | `/api/fines/summary` | Tổng hợp số lượng / tổng tiền theo trạng thái; chạy đồng bộ trước khi trả về | Đã đăng nhập |
+| `GET` | `/api/fines/history` | Lịch sử phiếu đã thu (hỗ trợ `member_id`, `limit`) | Đã đăng nhập |
+| `POST` | `/api/fines/backfill` | Đồng bộ thủ công phiếu phạt (idempotent) | Đã đăng nhập |
+| `GET` | `/api/fines/{id}` | Chi tiết phiếu phạt | Đã đăng nhập |
+| `POST` | `/api/fines/{id}/pay` | Xác nhận đã thu phạt (chỉ khi `unpaid`) | Đã đăng nhập |
+| `POST` | `/api/fines/{id}/cancel` | Hủy phiếu phạt (chỉ khi `unpaid`) | Đã đăng nhập |
+
+> **Lưu ý:** Phiếu phạt được lưu bền trong bảng `fine_receipts` (snapshot tên độc giả / email / tên sách / hạn trả / số tiền / `overdue_days`). Đồng bộ (`backfill`) chạy idempotent: xóa phiếu `unpaid` không còn áp dụng, chốt phiếu của phiếu mượn đã trả có phạt, **tự tạo/làm mới phiếu `unpaid` cho mọi phiếu mượn đang quá hạn** (`status='borrowed' AND due_date < today`) và cập nhật `overdue_days`/`fine_amount` theo ngày. `GET /api/fines` và `GET /api/fines/summary` tự kích hoạt đồng bộ; `GET /api/overdue` cũng kích hoạt best-effort. Khi trả sách quá hạn qua `POST /api/borrows/{id}/return`, hệ thống chốt (finalize) phiếu phạt hiện có với số ngày/số tiền thực tế (không tạo trùng) và không làm thay đổi shape response của API trả sách.
 
 ### 📊 Tổng Quan & Báo Cáo (Dashboard & Reports)
 | Phương thức | Endpoint | Mô tả | Quyền |
@@ -183,7 +196,19 @@ python -m unittest discover tests
 new_python/
 ├── backend/                  # Toàn bộ mã nguồn RESTful API (FastAPI)
 │   ├── models/               # Business models truy vấn MySQL
+│   │   ├── book.py
+│   │   ├── borrow.py
+│   │   ├── category.py
+│   │   ├── fine.py           # Model phiếu phạt (fine_receipts)
+│   │   ├── member.py
+│   │   ├── report.py
+│   │   └── user.py
 │   ├── routers/              # Các RESTful API router theo tài nguyên
+│   │   ├── analytics.py
+│   │   ├── auth_users.py
+│   │   ├── catalog.py
+│   │   ├── circulation.py
+│   │   └── fines.py          # Router /api/fines
 │   ├── auth_token.py         # HMAC-SHA256 token (create_token, verify_token)
 │   ├── database.py           # Kết nối & quản lý MySQL connection
 │   ├── dependencies.py       # FastAPI dependency injection (DB, Auth, RBAC)
@@ -193,6 +218,15 @@ new_python/
 │
 ├── client/                   # Toàn bộ ứng dụng Desktop GUI (CustomTkinter)
 │   ├── views/                # Các view / màn hình giao diện người dùng
+│   │   ├── books_view.py
+│   │   ├── borrows_view.py
+│   │   ├── categories_view.py
+│   │   ├── dashboard_view.py
+│   │   ├── fines_view.py     # Màn hình gộp "Quá Hạn & Phiếu Phạt" (gồm nhắc email)
+│   │   ├── login_view.py
+│   │   ├── members_view.py
+│   │   ├── reports_view.py
+│   │   └── users_view.py
 │   ├── api_client.py         # HTTP client, _BaseController & API Controllers kết nối Backend
 │   ├── theme.py              # Bảng màu Neon Purple & Slate theme
 │   ├── widgets.py            # Custom UI components & helpers (make_button, build_treeview, ...)

@@ -3,6 +3,7 @@ from contextlib import closing
 from datetime import date, timedelta
 from config import load_config
 from backend.database import Database
+from backend.models.fine import FineModel
 
 BOOKS = [
     ("Lập Trình Python Cơ Bản & Nâng Cao", "Nguyễn Văn Hoài", "Công Nghệ Thông Tin", 5),
@@ -48,7 +49,7 @@ def seed():
     try:
         with closing(db.get_connection()) as conn, conn.cursor() as cur:
             cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
-            for tbl in ("borrows", "members", "books", "categories"):
+            for tbl in ("fine_receipts", "borrows", "members", "books", "categories"):
                 cur.execute(f"TRUNCATE TABLE {tbl};")
             cur.execute("SET FOREIGN_KEY_CHECKS = 1;")
             cur.executemany("INSERT INTO categories (name) VALUES (%s)", [(c,) for c in sorted({b[2] for b in BOOKS})])
@@ -71,6 +72,7 @@ def seed():
             ]
             cur.executemany("INSERT INTO borrows (book_id, member_id, borrow_date, due_date, return_date, fine_amount, status) VALUES (%s, %s, %s, %s, %s, %s, %s)", borrows)
             cur.execute("UPDATE books bk SET available = total - (SELECT COUNT(*) FROM borrows b WHERE b.book_id = bk.id AND b.status = 'borrowed')")
+        FineModel(db).backfill(date.today(), cfg.get("fine_per_day", 5000))
         print(f"Chèn dữ liệu thành công: {len(BOOKS)} sách, {len(MEMBERS)} độc giả, {len(borrows)} phiếu mượn.")
     except Exception as e:
         print(f"Lỗi khi chèn dữ liệu: {e}"); sys.exit(1)

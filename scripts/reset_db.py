@@ -13,7 +13,7 @@ def reset_database():
     try:
         with closing(db.get_connection()) as conn, conn.cursor() as cur:
             cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
-            for tbl in ("borrows", "members", "books", "categories", "users"):
+            for tbl in ("fine_receipts", "borrows", "members", "books", "categories", "users"):
                 cur.execute(f"TRUNCATE TABLE {tbl};")
             cur.execute("SET FOREIGN_KEY_CHECKS = 1;")
             seed_default_users(cur)

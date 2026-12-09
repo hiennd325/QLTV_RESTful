@@ -51,3 +51,9 @@ class EmailReminderRequest(BaseModel):
     book_title: str
     due_date: str
     fine: Optional[int] = None
+
+class FinePayRequest(BaseModel):
+    note: Optional[str] = None
+
+class FineCancelRequest(BaseModel):
+    note: Optional[str] = None

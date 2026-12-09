@@ -47,7 +47,7 @@ class DashboardView(BaseViewMixin, ctk.CTkScrollableFrame):
             ("Thêm Sách Mới", "books", "primary"),
             ("Quản Lý Bạn Đọc", "members", "secondary"),
             ("Mượn / Trả Sách", "borrows", "secondary"),
-            ("Kiểm Tra Quá Hạn", "overdue", "secondary"),
+            ("Quá Hạn & Phiếu Phạt", "fines", "secondary"),
         ]):
             make_button(dock_inner, txt, lambda t=target: self.app.show_page(t), variant=var, height=42).grid(
                 row=i // 2, column=i % 2, padx=5, pady=6, sticky="ew"

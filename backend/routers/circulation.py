@@ -1,10 +1,13 @@
 from datetime import date, datetime, timedelta
 from typing import Optional
+import logging
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from backend.core import get_config, get_current_user, get_db, handle_500, ok, send_reminder_email
 from backend.database import Database
-from backend.models import BookModel, BorrowModel
+from backend.models import BookModel, BorrowModel, FineModel
 from backend.schemas import BorrowCreate, BorrowRenew, EmailReminderRequest
+
+logger = logging.getLogger(__name__)
 
 _AUTH = [Depends(get_current_user)]
 borrows_router = APIRouter(prefix="/api/borrows", tags=["Borrows"], dependencies=_AUTH)
@@ -71,12 +74,21 @@ def return_book(borrow_id: int, db: Database = Depends(get_db), cfg: dict = Depe
     fine = over_days * cfg.get("fine_per_day", 5000)
     ret_str = ret_date.strftime("%Y-%m-%d")
     handle_500("trả sách", model.mark_returned, borrow_id, b["book_id"], ret_str, fine)
+    if fine > 0:
+        try:
+            FineModel(db).create_from_borrow(borrow_id, fine, over_days)
+        except Exception as e:
+            logger.error("Không tạo được phiếu phạt cho phiếu mượn %s: %s", borrow_id, e)
     msg = f"Đã trả sách ngày {ret_str}." + (f" Quá hạn {over_days} ngày. Phí phạt: {fine:,} VND." if fine > 0 else "")
     return {"borrow_id": borrow_id, "return_date": ret_str, "overdue_days": over_days, "fine_amount": fine, "message": msg}
 
 # --- Overdue ---
 @overdue_router.get("")
 def get_overdue(db: Database = Depends(get_db), cfg: dict = Depends(get_config)):
+    try:
+        FineModel(db).backfill(date.today(), cfg.get("fine_per_day", 5000))
+    except Exception as e:
+        logger.error("Không đồng bộ được phiếu phạt quá hạn: %s", e)
     return BorrowModel(db).overdue(date.today(), cfg.get("fine_per_day", 5000))
 
 @overdue_router.post("/send-reminder")

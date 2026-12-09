@@ -12,9 +12,9 @@ from client.api_client import (
     CategoryAPIController,
     MemberAPIController,
     BorrowAPIController,
-    OverdueAPIController,
     DashboardAPIController,
-    ReportAPIController
+    ReportAPIController,
+    FineAPIController,
 )
 from client.views import (
     DashboardView,
@@ -22,10 +22,10 @@ from client.views import (
     CategoriesView,
     MembersView,
     BorrowsView,
-    OverdueView,
     ReportsView,
     UsersView,
-    LoginView
+    LoginView,
+    FinesView,
 )
 
 
@@ -44,9 +44,10 @@ class TestGUIIntegration(unittest.TestCase):
         cls.cat_ctrl = CategoryAPIController(cls.api)
         cls.member_ctrl = MemberAPIController(cls.api)
         cls.borrow_ctrl = BorrowAPIController(cls.api)
-        cls.overdue_ctrl = OverdueAPIController(cls.api)
         cls.dash_ctrl = DashboardAPIController(cls.api)
         cls.report_ctrl = ReportAPIController(cls.api)
+        cls.fine_ctrl = FineAPIController(cls.api)
+        cls.controllers = {"fine": cls.fine_ctrl}
 
         # 1. Login qua API Controller
         user, msg = cls.user_ctrl.login("admin", "admin123")
@@ -137,8 +138,24 @@ class TestGUIIntegration(unittest.TestCase):
         self.assertIn("top_books", rep)
 
     def test_05_views_exports(self):
-        views = [DashboardView, BooksView, CategoriesView, MembersView, BorrowsView, OverdueView, ReportsView, UsersView, LoginView]
+        views = [DashboardView, BooksView, CategoriesView, MembersView, BorrowsView, ReportsView, UsersView, LoginView, FinesView]
         self.assertEqual(len(views), 9)
+        self.assertIsNotNone(FinesView)
+
+    def test_fines_controller(self):
+        fines = self.controllers["fine"].get_fines()
+        self.assertIsInstance(fines, list)
+        for item in fines[:3]:
+            self.assertIn("overdue_days", item)
+            self.assertIn("member_email", item)
+
+        summary = self.controllers["fine"].get_summary()
+        self.assertIsInstance(summary, dict)
+        for key in ("unpaid_count", "unpaid_amount", "paid_count", "paid_amount", "cancelled_count"):
+            self.assertIn(key, summary)
+
+        history = self.controllers["fine"].get_history()
+        self.assertIsInstance(history, list)
 
 
 if __name__ == "__main__":
