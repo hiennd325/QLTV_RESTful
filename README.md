@@ -19,15 +19,43 @@ Dự án chuyển đổi toàn diện hệ thống Quản lý Thư viện sang m
 
 ## 📦 Cài Đặt & Khởi Chạy
 
+### Yêu cầu hệ thống
+- **Python 3.10+** (trên Windows, tích chọn **"Add python.exe to PATH"** khi cài đặt; giữ mặc định cài kèm `tcl/tk` để chạy giao diện CustomTkinter).
+- **MySQL Server** đang chạy (MySQL Community Server, XAMPP, hoặc Laragon). Hệ thống sẽ tự động tạo database và các bảng khi khởi chạy lần đầu.
+
 ### 1. Cài đặt môi trường ảo và thư viện:
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-```
+
+- **Linux / macOS:**
+  ```bash
+  python3 -m venv .venv
+  source .venv/bin/activate
+  pip install -r requirements.txt
+  ```
+
+- **Windows (PowerShell):**
+  ```powershell
+  py -m venv .venv
+  # Nếu PowerShell chặn chạy script, chạy lệnh sau một lần rồi kích hoạt lại:
+  # Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+  .\.venv\Scripts\Activate.ps1
+  pip install -r requirements.txt
+  ```
+
+- **Windows (Command Prompt / CMD):**
+  ```cmd
+  py -m venv .venv
+  .venv\Scripts\activate.bat
+  pip install -r requirements.txt
+  ```
+  > *Ghi chú: nếu máy Windows không có lệnh `py`, thay bằng `python`.*
 
 ### 2. Cấu hình CSDL & Hệ thống (`.env`):
-Sao chép `.env.example` thành `.env` (nếu chưa có) và điều chỉnh thông số. Giá trị mặc định trong `config.py`:
+Sao chép `.env.example` thành `.env` (nếu chưa có) và điều chỉnh thông số cho đúng với MySQL đang chạy:
+- **Linux / macOS:** `cp .env.example .env`
+- **Windows (CMD):** `copy .env.example .env`
+- **Windows (PowerShell):** `Copy-Item .env.example .env`
+
+Giá trị mặc định trong `config.py`:
 ```env
 DB_HOST=localhost
 DB_PORT=3306
@@ -50,6 +78,7 @@ API_BASE_URL=http://127.0.0.1:8080
 > ```
 
 ### 3. Khởi tạo dữ liệu mẫu (Tùy chọn):
+> Đảm bảo **MySQL Server** đã được bật (trên Windows có thể bật qua XAMPP Control Panel → Start MySQL hoặc Windows Services) và môi trường ảo `.venv` đang được kích hoạt.
 ```bash
 python -m scripts.reset_db
 python -m scripts.seed_data
@@ -57,12 +86,18 @@ python -m scripts.seed_data
 
 ### 4. Khởi chạy Ứng Dụng
 
+> **Lưu ý khi chạy đồng thời Backend & GUI Client (đặc biệt trên Windows):** cần mở **2 cửa sổ terminal** (PowerShell / CMD / Terminal), cả hai đều kích hoạt môi trường ảo `.venv`:
+> - **Cửa sổ 1** chạy Backend Server và giữ mở.
+> - **Cửa sổ 2** chạy Desktop GUI Client.
+>
+> *(Nếu không muốn kích hoạt `.venv` trên Windows, có thể gọi trực tiếp `.venv\Scripts\python.exe` thay cho `python`, ví dụ: `.venv\Scripts\python.exe app.py --server`.)*
+
 #### Cách A: Dùng file điều phối tổng hợp (`app.py`)
 ```bash
-# Khởi chạy FastAPI Server (cổng 8080):
+# Cửa sổ 1 - Khởi chạy FastAPI Server (cổng 8080):
 python app.py --server
 
-# Khởi chạy Desktop GUI Client (CustomTkinter):
+# Cửa sổ 2 - Khởi chạy Desktop GUI Client (CustomTkinter):
 python app.py
 
 # Kiểm tra nhanh kết nối Server API (Self-test):
