@@ -17,6 +17,9 @@ class BookModel:
     def exists(self, book_id: int) -> bool:
         return bool(self.db.one("SELECT id FROM books WHERE id=%s", (book_id,)))
 
+    def active_borrow_count(self, book_id: int) -> int:
+        return int(self.db.scalar("SELECT COUNT(*) FROM borrows WHERE book_id=%s AND status='borrowed'", (book_id,)))
+
     def inventory_stats(self) -> dict:
         inv = self.db.one("SELECT COUNT(*) AS c, COALESCE(SUM(total), 0) AS tot, COALESCE(SUM(available), 0) AS av FROM books") or {"c": 0, "tot": 0, "av": 0}
         c, tot, av = int(inv["c"]), int(inv["tot"]), int(inv["av"])

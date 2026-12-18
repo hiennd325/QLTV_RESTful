@@ -209,6 +209,17 @@ class TestLibraryAPI(unittest.TestCase):
         self.assertEqual(r_get.status_code, 200)
         self.assertEqual(r_get.json()["name"], "Độc Giả RESTful")
 
+        # 3b. Cập nhật thông tin độc giả
+        r_upd = self.client.put(
+            f"/api/members/{member_id}",
+            json={"name": "Độc Giả Đã Sửa", "email": "updated_member@example.com", "phone": "0911222333"},
+            headers=self.staff_headers,
+        )
+        self.assertEqual(r_upd.status_code, 200)
+        r_get2 = self.client.get(f"/api/members/{member_id}", headers=self.staff_headers)
+        self.assertEqual(r_get2.json()["name"], "Độc Giả Đã Sửa")
+        self.assertEqual(r_get2.json()["email"], "updated_member@example.com")
+
         # 4. Xóa độc giả
         r_del = self.client.delete(f"/api/members/{member_id}", headers=self.staff_headers)
         self.assertEqual(r_del.status_code, 200)
@@ -230,7 +241,11 @@ class TestLibraryAPI(unittest.TestCase):
         }, headers=self.staff_headers)
         member_id = r_m.json()["data"]["member_id"]
 
-        # 1. Mượn sách
+        # 1. Mượn sách với độc giả không tồn tại -> 404
+        r_bad_mem = self.client.post("/api/borrows", json={"member_id": 99999999, "book_id": book_id, "days": 7}, headers=self.staff_headers)
+        self.assertEqual(r_bad_mem.status_code, 404)
+
+        # 1b. Mượn sách hợp lệ (2 cuốn để test guard total < borrowed)
         r_borrow = self.client.post("/api/borrows", json={
             "member_id": member_id,
             "book_id": book_id,
@@ -239,9 +254,18 @@ class TestLibraryAPI(unittest.TestCase):
         self.assertEqual(r_borrow.status_code, 201)
         borrow_id = r_borrow.json()["data"]["borrow_id"]
 
-        # 2. Kiểm tra sách tồn kho đã giảm
+        r_borrow2 = self.client.post("/api/borrows", json={"member_id": member_id, "book_id": book_id, "days": 7}, headers=self.staff_headers)
+        self.assertEqual(r_borrow2.status_code, 201)
+        borrow2_id = r_borrow2.json()["data"]["borrow_id"]
+
+        # 2. Kiểm tra tồn kho giảm, active_borrows thực tế, và các guard xóa/sửa total
         b_info = self.client.get(f"/api/books/{book_id}", headers=self.staff_headers).json()
-        self.assertEqual(b_info["available"], 2)
+        self.assertEqual(b_info["available"], 1)
+        m_info = self.client.get(f"/api/members/{member_id}", headers=self.staff_headers).json()
+        self.assertEqual(m_info["active_borrows"], 2)
+        self.assertEqual(self.client.put(f"/api/books/{book_id}", json={"title": "Sách Mượn Trả API", "author": "Tác giả", "category": "Khoa Học", "total": 1}, headers=self.staff_headers).status_code, 400)
+        self.assertEqual(self.client.delete(f"/api/books/{book_id}", headers=self.staff_headers).status_code, 400)
+        self.assertEqual(self.client.delete(f"/api/members/{member_id}", headers=self.staff_headers).status_code, 400)
 
         # 3. Lấy danh sách mượn
         r_borrows = self.client.get(f"/api/borrows?keyword={borrow_id}", headers=self.staff_headers)
@@ -249,10 +273,11 @@ class TestLibraryAPI(unittest.TestCase):
         items = r_borrows.json()
         self.assertTrue(any(i["id"] == borrow_id for i in items))
 
-        # 4. Trả sách
+        # 4. Trả cả 2 sách
         r_ret = self.client.post(f"/api/borrows/{borrow_id}/return", headers=self.staff_headers)
         self.assertEqual(r_ret.status_code, 200)
         self.assertEqual(r_ret.json()["borrow_id"], borrow_id)
+        self.assertEqual(self.client.post(f"/api/borrows/{borrow2_id}/return", headers=self.staff_headers).status_code, 200)
 
         # 5. Kiểm tra sách tồn kho đã hồi phục
         b_info_restored = self.client.get(f"/api/books/{book_id}", headers=self.staff_headers).json()
@@ -293,15 +318,18 @@ class TestLibraryAPI(unittest.TestCase):
         d = r_dash.json()
         self.assertIn("books_total", d)
         self.assertIn("books_available", d)
+        self.assertIn("active_members_count", d)
         self.assertIn("recent_borrows", d)
 
-        # 2. Reports
+        # 2. Reports + Export Excel (all incl. fines) & PDF (fines)
         r_rep = self.client.get("/api/reports?limit=5", headers=self.staff_headers)
         self.assertEqual(r_rep.status_code, 200)
         rep = r_rep.json()
         self.assertIn("kpis", rep)
         self.assertIn("top_books", rep)
         self.assertIn("top_categories", rep)
+        self.assertEqual(self.client.get("/api/reports/export/excel?report_type=all", headers=self.staff_headers).status_code, 200)
+        self.assertEqual(self.client.get("/api/reports/export/pdf?report_type=fines", headers=self.staff_headers).status_code, 200)
 
     def test_09_users_and_rbac(self):
         # 1. Staff không được phép truy cập /api/users -> 403 Forbidden
@@ -323,9 +351,13 @@ class TestLibraryAPI(unittest.TestCase):
         self.assertEqual(r_create.status_code, 201)
         new_uid = r_create.json()["data"]["user_id"]
 
-        # 4. User mới đăng nhập thành công
+        # 4. User mới đăng nhập thành công & tự đổi mật khẩu
         r_login_new = self.client.post("/api/auth/login", json={"username": "api_new_staff", "password": "staff_pass_123"})
         self.assertEqual(r_login_new.status_code, 200)
+        new_headers = {"Authorization": f"Bearer {r_login_new.json()['access_token']}"}
+        self.assertEqual(self.client.post("/api/auth/change-password", json={"old_password": "wrong", "new_password": "changed_123"}, headers=new_headers).status_code, 400)
+        self.assertEqual(self.client.post("/api/auth/change-password", json={"old_password": "staff_pass_123", "new_password": "changed_123"}, headers=new_headers).status_code, 200)
+        self.assertEqual(self.client.post("/api/auth/login", json={"username": "api_new_staff", "password": "changed_123"}).status_code, 200)
 
         # 5. Cập nhật user
         r_up = self.client.put(f"/api/users/{new_uid}", json={
@@ -430,6 +462,10 @@ class TestLibraryAPI(unittest.TestCase):
             self.assertGreater(int(receipt.get("fine_amount") or 0), 0)
             self.assertTrue(receipt.get("member_email"))
 
+            # 4b) Không được xác nhận nộp phạt khi sách chưa trả -> 400
+            r_pay_early = self.client.post(f"/api/fines/{fine_id}/pay", json={}, headers=self.staff_headers)
+            self.assertEqual(r_pay_early.status_code, 400)
+
             # 5) Return; fine must be > 0 and the SAME receipt is finalized (not duplicated)
             r_ret = self.client.post(f"/api/borrows/{borrow_id}/return", headers=self.staff_headers)
             self.assertEqual(r_ret.status_code, 200)
@@ -450,6 +486,9 @@ class TestLibraryAPI(unittest.TestCase):
             self.assertEqual(int(finalized.get("overdue_days") or 0), int(expected_days))
             self.assertEqual(int(finalized.get("fine_amount") or 0), int(expected_fine))
             self.assertTrue(finalized.get("member_email"))
+
+            # 5b) Không được xóa độc giả khi còn phiếu phạt chưa thu -> 400
+            self.assertEqual(self.client.delete(f"/api/members/{member_id}", headers=self.staff_headers).status_code, 400)
 
             # 6) Summary
             r_sum = self.client.get("/api/fines/summary", headers=self.staff_headers)

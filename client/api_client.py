@@ -125,6 +125,9 @@ class UserAPIController(_BaseController):
     def toggle_user_lock(self, user_id, is_locked):
         return self._put(f"/api/users/{user_id}/lock", "Cập nhật trạng thái khóa thành công.", "Lỗi khi cập nhật trạng thái khóa.", json={"is_locked": is_locked})
 
+    def change_password(self, old_password, new_password):
+        return self._post("/api/auth/change-password", "Đổi mật khẩu thành công.", "Lỗi khi đổi mật khẩu.", ok_statuses=(200,), json={"old_password": old_password, "new_password": new_password})
+
 
 class BookAPIController(_BaseController):
     def get_books(self, keyword=None):
@@ -195,6 +198,9 @@ class MemberAPIController(_BaseController):
 
     def add_member(self, name, email, phone):
         return self._post("/api/members", "Thêm độc giả thành công.", "Lỗi khi thêm độc giả.", json={"name": (name or "").strip(), "email": (email or "").strip(), "phone": (phone or "").strip()})
+
+    def update_member(self, member_id, name, email, phone):
+        return self._put(f"/api/members/{member_id}", "Cập nhật độc giả thành công.", "Lỗi khi cập nhật độc giả.", json={"name": (name or "").strip(), "email": (email or "").strip(), "phone": (phone or "").strip()})
 
     def delete_member(self, member_id):
         return self._delete(f"/api/members/{member_id}", "Xóa độc giả thành công.", "Lỗi khi xóa độc giả.")
@@ -275,7 +281,7 @@ class FineAPIController(_BaseController):
 
 class DashboardAPIController(_BaseController):
     def get_dashboard_data(self):
-        return self.api.get_json("/api/dashboard", default={"books_count": 0, "books_total": 0, "books_available": 0, "books_borrowed": 0, "members_count": 0, "borrows_count": 0, "recent_borrows": []})
+        return self.api.get_json("/api/dashboard", default={"books_count": 0, "books_total": 0, "books_available": 0, "books_borrowed": 0, "members_count": 0, "active_members_count": 0, "borrows_count": 0, "recent_borrows": []})
 
 
 class ReportAPIController(_BaseController):

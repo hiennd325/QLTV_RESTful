@@ -49,5 +49,12 @@ class UserModel:
     def set_locked(self, user_id: int, is_locked: bool):
         self.db.execute("UPDATE users SET is_locked=%s WHERE id=%s", (int(is_locked), user_id))
 
+    def verify_password(self, user_id: int, password_hash: str) -> bool:
+        row = self.db.one("SELECT password_hash FROM users WHERE id=%s", (user_id,))
+        return bool(row and row["password_hash"] == password_hash)
+
+    def set_password(self, user_id: int, password_hash: str):
+        self.db.execute("UPDATE users SET password_hash=%s WHERE id=%s", (password_hash, user_id))
+
     def delete(self, user_id: int):
         self.db.execute("DELETE FROM users WHERE id=%s", (user_id,))

@@ -4,7 +4,7 @@ import logging
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from backend.core import get_config, get_current_user, get_db, handle_500, ok, parse_date, send_reminder_email
 from backend.database import Database
-from backend.models import BookModel, BorrowModel, FineModel
+from backend.models import BookModel, BorrowModel, FineModel, MemberModel
 from backend.schemas import BorrowCreate, BorrowRenew, EmailReminderRequest
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,8 @@ def borrow_book(req: BorrowCreate, db: Database = Depends(get_db)):
     book = BookModel(db).get(req.book_id)
     if not book:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Không tìm thấy sách có mã {req.book_id}.")
+    if not MemberModel(db).exists(req.member_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Không tìm thấy độc giả có mã {req.member_id}.")
     if book["available"] <= 0:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Sách này hiện đã được mượn hết.")
     b_date = date.today()
@@ -96,8 +98,15 @@ def send_reminder(req: EmailReminderRequest, bg: BackgroundTasks, cfg: dict = De
 
 @overdue_router.post("/send-bulk")
 def send_bulk_reminders(bg: BackgroundTasks, db: Database = Depends(get_db), cfg: dict = Depends(get_config)):
-    rows = BorrowModel(db).due_for_reminder(date.today().strftime("%Y-%m-%d"))
+    today = date.today()
+    rows = BorrowModel(db).due_for_reminder(today.strftime("%Y-%m-%d"))
     if not rows:
         return ok("Không có độc giả nào đến hạn hoặc quá hạn hôm nay.")
-    bg.add_task(lambda: [send_reminder_email(cfg, r["email"], r["name"], r["title"], str(r["due_date"])) for r in rows])
+    rate = cfg.get("fine_per_day", 5000)
+    def _send_all():
+        for r in rows:
+            over = max(0, (today - parse_date(r["due_date"])).days)
+            fine_str = f"{over * rate:,} VND" if over > 0 else None
+            send_reminder_email(cfg, r["email"], r["name"], r["title"], str(r["due_date"]), fine_str)
+    bg.add_task(_send_all)
     return ok(f"Đã lên lịch gửi email hàng loạt tới {len(rows)} độc giả.", {"count": len(rows)})

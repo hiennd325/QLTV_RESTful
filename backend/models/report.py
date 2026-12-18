@@ -12,6 +12,7 @@ class ReportModel:
             "(SELECT COALESCE(SUM(total), 0) FROM books) AS books_total, "
             "(SELECT COALESCE(SUM(available), 0) FROM books) AS books_available, "
             "(SELECT COUNT(*) FROM members) AS members_count, "
+            "(SELECT COUNT(DISTINCT member_id) FROM borrows WHERE status='borrowed') AS active_members_count, "
             "(SELECT COUNT(*) FROM borrows) AS borrows_count"
         )
         tot, av = int(st["books_total"]), int(st["books_available"])
@@ -23,6 +24,7 @@ class ReportModel:
         return {
             "books_count": int(st["books_count"]), "books_total": tot, "books_available": av,
             "books_borrowed": max(0, tot - av), "members_count": int(st["members_count"]),
+            "active_members_count": int(st["active_members_count"]),
             "borrows_count": int(st["borrows_count"]),
             "recent_borrows": [{
                 **r, "borrow_date": str(r["borrow_date"]), "due_date": str(r["due_date"]),
@@ -35,7 +37,7 @@ class ReportModel:
             "SELECT (SELECT COUNT(*) FROM books) AS books_count, "
             "(SELECT COUNT(*) FROM members) AS members_count, "
             "(SELECT COUNT(*) FROM borrows) AS borrows_count, "
-            "(SELECT COALESCE(SUM(fine_amount), 0) FROM borrows) AS fines_total"
+            "(SELECT COALESCE(SUM(fine_amount), 0) FROM fine_receipts WHERE status='paid') AS fines_total"
         )
         top_books = self.db.query("SELECT bk.title, COUNT(b.id) AS cnt FROM borrows b JOIN books bk ON b.book_id=bk.id GROUP BY bk.id, bk.title ORDER BY cnt DESC LIMIT %s", (limit,))
         top_cats = self.db.query("SELECT bk.category, COUNT(b.id) AS cnt FROM borrows b JOIN books bk ON b.book_id=bk.id GROUP BY bk.category ORDER BY cnt DESC LIMIT %s", (limit,))

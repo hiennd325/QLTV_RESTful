@@ -23,8 +23,17 @@ class MemberModel:
     def exists(self, member_id: int) -> bool:
         return bool(self.db.one("SELECT id FROM members WHERE id=%s", (member_id,)))
 
+    def active_borrow_count(self, member_id: int) -> int:
+        return int(self.db.scalar("SELECT COUNT(*) FROM borrows WHERE member_id=%s AND status='borrowed'", (member_id,)))
+
+    def unpaid_fine_count(self, member_id: int) -> int:
+        return int(self.db.scalar("SELECT COUNT(*) FROM fine_receipts WHERE member_id=%s AND status='unpaid'", (member_id,)))
+
     def create(self, name: str, email: str, phone: str) -> int:
         return self.db.execute("INSERT INTO members (name, email, phone) VALUES (%s, %s, %s)", (name, email, phone))
+
+    def update(self, member_id: int, name: str, email: str, phone: str):
+        self.db.execute("UPDATE members SET name=%s, email=%s, phone=%s WHERE id=%s", (name, email, phone, member_id))
 
     def delete(self, member_id: int):
         self.db.execute("DELETE FROM members WHERE id=%s", (member_id,))

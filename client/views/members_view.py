@@ -14,37 +14,73 @@ class MembersView(BaseViewMixin, ctk.CTkFrame):
 
         top = ctk.CTkFrame(self, **CARD_OPTS)
         top.pack(fill="x", pady=(0, 16))
-        self.m_name_var, self.m_email_var, self.m_phone_var = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.m_id_var, self.m_name_var, self.m_email_var, self.m_phone_var = tk.StringVar(), tk.StringVar(), tk.StringVar(), tk.StringVar()
 
         for i, (label, var, w) in enumerate([("Họ và tên:", self.m_name_var, 200), ("Email:", self.m_email_var, 220), ("Số ĐT:", self.m_phone_var, 150)]):
-            ctk.CTkLabel(top, text=label, font=ctk.CTkFont(size=12), text_color=THEME["text_secondary"]).grid(row=0, column=i * 2, padx=10, pady=14, sticky="e")
-            ctk.CTkEntry(top, textvariable=var, width=w, **INP_KW).grid(row=0, column=i * 2 + 1, padx=6, pady=14)
+            ctk.CTkLabel(top, text=label, font=ctk.CTkFont(size=12), text_color=THEME["text_secondary"]).grid(row=0, column=i * 2, padx=(16 if i == 0 else 10, 6), pady=(12, 6), sticky="e")
+            ctk.CTkEntry(top, textvariable=var, width=w, **INP_KW).grid(row=0, column=i * 2 + 1, padx=6, pady=(12, 6), sticky="w")
 
-        for idx, (text, w, variant, cmd) in enumerate([
-            ("Thêm Bạn Đọc", 110, "primary", self.add_member),
-            ("Xóa Đã Chọn", 100, "danger", self.delete_member),
+        btn_box = ctk.CTkFrame(top, fg_color="transparent")
+        btn_box.grid(row=1, column=0, columnspan=6, padx=16, pady=(8, 14), sticky="w")
+        for text, w, variant, cmd in [
+            ("Thêm Mới", 100, "primary", self.add_member),
+            ("Cập Nhật", 100, "orange", self.update_member),
+            ("Xóa", 80, "danger", self.delete_member),
             ("Lịch Sử Mượn", 110, "cyan", self.view_member_history),
-        ]):
-            make_button(top, text, cmd, variant=variant, width=w).grid(row=0, column=idx + 6, padx=8)
+            ("Làm Mới", 90, "secondary", self.clear_form),
+        ]:
+            make_button(btn_box, text, cmd, variant=variant, width=w).pack(side="left", padx=4)
 
+        self._members_by_id = {}
         _, self.tree = build_table_card(self, [
             ("id", "Mã", 60, "center"), ("name", "Tên Độc Giả", 240, "w"), ("email", "Email", 280, "w"),
             ("phone", "Điện Thoại", 160, "w"), ("active", "Đang Mượn", 110, "center"),
         ])
+        self.tree.bind("<<TreeviewSelect>>", self.on_select)
 
     def load_data(self):
         ctrl = self._ctrl()
         if not ctrl:
             return
-        fill_tree(self.tree, [(m["id"], m["name"], m["email"], m["phone"], m.get("active_borrows", 0)) for m in ctrl.get_members(self.m_search_var.get().strip())])
+        members = ctrl.get_members(self.m_search_var.get().strip())
+        self._members_by_id = {str(m["id"]): m for m in members}
+        fill_tree(self.tree, [(m["id"], m["name"], m["email"], m["phone"], m.get("active_borrows", 0)) for m in members])
+
+    def on_select(self, _):
+        v = selected_row(self.tree)
+        if not v:
+            return
+        m = self._members_by_id.get(str(v[0]))
+        self.m_id_var.set(v[0])
+        self.m_name_var.set(m["name"] if m else v[1])
+        self.m_email_var.set((m["email"] or "") if m else v[2])
+        self.m_phone_var.set((m["phone"] or "") if m else v[3])
+
+    def clear_form(self):
+        for v in (self.m_id_var, self.m_name_var, self.m_email_var, self.m_phone_var):
+            v.set("")
+        self.tree.selection_remove(*self.tree.selection())
 
     def add_member(self):
         ok, msg = self._ctrl().add_member(self.m_name_var.get(), self.m_email_var.get(), self.m_phone_var.get())
         if not ok:
             messagebox.showwarning("Lỗi", msg)
             return
-        for v in (self.m_name_var, self.m_email_var, self.m_phone_var):
-            v.set("")
+        self.clear_form()
+        self.load_data()
+        self.app.refresh_stats()
+
+    def update_member(self):
+        m_id = self.m_id_var.get().strip()
+        if not m_id:
+            messagebox.showwarning("Chọn mục", "Vui lòng chọn độc giả cần cập nhật.")
+            return
+        ok, msg = self._ctrl().update_member(m_id, self.m_name_var.get(), self.m_email_var.get(), self.m_phone_var.get())
+        if not ok:
+            messagebox.showwarning("Lỗi", msg)
+            return
+        messagebox.showinfo("Thành công", msg)
+        self.clear_form()
         self.load_data()
         self.app.refresh_stats()
 
@@ -81,5 +117,6 @@ class MembersView(BaseViewMixin, ctk.CTkFrame):
         if not ok:
             messagebox.showerror("Lỗi", msg)
             return
+        self.clear_form()
         self.load_data()
         self.app.refresh_stats()

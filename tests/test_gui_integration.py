@@ -101,11 +101,13 @@ class TestGUIIntegration(unittest.TestCase):
         self.cat_ctrl.delete_category(cat_id)
 
     def test_03_member_and_borrow_controller_api(self):
-        # Thêm độc giả
+        # Thêm & cập nhật độc giả
         ok, msg = self.member_ctrl.add_member("Độc Giả GUI", "gui_reader@example.com", "0900000000")
         self.assertTrue(ok, msg)
         mems = self.member_ctrl.get_members("gui_reader@example.com")
         m_id = mems[0]["id"]
+        ok, msg = self.member_ctrl.update_member(m_id, "Độc Giả GUI Sửa", "gui_reader@example.com", "0911111111")
+        self.assertTrue(ok, msg)
 
         # Thêm sách tạm
         self.book_ctrl.add_book("Sách Mượn GUI", "Tác Giả", "Công Nghệ", "4")
@@ -131,6 +133,7 @@ class TestGUIIntegration(unittest.TestCase):
     def test_04_dashboard_and_reports_controller_api(self):
         dash = self.dash_ctrl.get_dashboard_data()
         self.assertIn("books_total", dash)
+        self.assertIn("active_members_count", dash)
         self.assertIn("recent_borrows", dash)
 
         rep = self.report_ctrl.get_report_data()

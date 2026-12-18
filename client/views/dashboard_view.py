@@ -79,6 +79,8 @@ class DashboardView(BaseViewMixin, ctk.CTkScrollableFrame):
         avail_pct, borrow_pct = (b_avail / b_total, b_borrowed / b_total) if b_total > 0 else (1.0, 0.0)
         self.pbar_avail.set_progress(avail_pct, f"{b_avail}/{b_total}")
         self.pbar_borrow.set_progress(borrow_pct, f"{b_borrowed}/{b_total}")
-        self.pbar_members.set_progress(min(1.0, m_cnt / 50.0 if m_cnt else 0.1), f"{m_cnt} bạn đọc")
+        active_m = data.get("active_members_count", 0)
+        pct = (active_m / m_cnt) if m_cnt > 0 else 0.0
+        self.pbar_members.set_progress(pct, f"{active_m}/{m_cnt} đang mượn")
 
         fill_tree(self.tree, [(r["id"], r["member_name"], r["book_title"], r["borrow_date"], r["due_date"], r["display_status"]) for r in data["recent_borrows"]])

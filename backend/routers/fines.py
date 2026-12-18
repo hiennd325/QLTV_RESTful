@@ -3,7 +3,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from backend.core import get_config, get_current_user, get_db, handle_500, ok
 from backend.database import Database
-from backend.models import FineModel
+from backend.models import BorrowModel, FineModel
 from backend.schemas import FineActionRequest
 
 fines_router = APIRouter(prefix="/api/fines", tags=["Fines"], dependencies=[Depends(get_current_user)])
@@ -59,7 +59,11 @@ def get_fine_by_id(fine_id: int, db: Database = Depends(get_db)):
 @fines_router.post("/{fine_id}/pay")
 def pay_fine(fine_id: int, req: FineActionRequest, db: Database = Depends(get_db), current_user: dict = Depends(get_current_user)):
     model = FineModel(db)
-    _require_unpaid(model, fine_id)
+    fine = _require_unpaid(model, fine_id)
+    if fine.get("borrow_id"):
+        borrow = BorrowModel(db).get(fine["borrow_id"])
+        if borrow and borrow.get("status") == "borrowed":
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Vui lòng trả sách trước khi xác nhận thu tiền phạt.")
     paid_by = current_user.get("full_name") or current_user.get("username")
     return ok("Xác nhận nộp phạt thành công.", handle_500("xác nhận nộp phạt", model.confirm_payment, fine_id, paid_by, req.note))
 

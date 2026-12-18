@@ -3,7 +3,7 @@ import customtkinter as ctk
 
 from config import load_config
 from client.theme import THEME, RADIUS
-from client.widgets import make_button
+from client.widgets import INP_KW, make_button
 from client.api_client import (
     APIClient, UserAPIController, BookAPIController, CategoryAPIController,
     MemberAPIController, BorrowAPIController,
@@ -106,11 +106,18 @@ class ModernLibraryApp(ctk.CTk):
         self.user_role_badge = ctk.CTkLabel(u_top, text="", font=ctk.CTkFont(size=10, weight="bold"))
         self.user_role_badge.pack(anchor="center", pady=(2, 0))
 
+        self.change_pw_btn = ctk.CTkButton(
+            self.user_card, text="Đổi Mật Khẩu", height=28, font=ctk.CTkFont(size=11), fg_color="transparent",
+            hover_color=THEME["primary_subtle"], text_color=THEME["primary_glow"], corner_radius=RADIUS["pill"],
+            command=self.open_change_password_dialog,
+        )
+        self.change_pw_btn.pack(fill="x", padx=10, pady=(4, 2))
+
         self.logout_btn = ctk.CTkButton(
             self.user_card, text="Đăng Xuất", height=28, font=ctk.CTkFont(size=11), fg_color="transparent",
             hover_color=THEME["accent_red_subtle"], text_color=THEME["accent_red"], corner_radius=RADIUS["pill"], command=self.logout,
         )
-        self.logout_btn.pack(fill="x", padx=10, pady=(4, 8))
+        self.logout_btn.pack(fill="x", padx=10, pady=(2, 8))
 
         self.main_container = ctk.CTkFrame(self, fg_color=THEME["bg_main"], corner_radius=0)
         self.main_container.grid(row=0, column=1, sticky="nsew")
@@ -193,6 +200,47 @@ class ModernLibraryApp(ctk.CTk):
         self.main_container.grid(row=0, column=1, sticky="nsew")
         self.show_page("dashboard")
         self.refresh_all()
+
+    def open_change_password_dialog(self):
+        win = ctk.CTkToplevel(self)
+        win.title("Đổi Mật Khẩu")
+        win.geometry("380x310")
+        win.resizable(False, False)
+        win.configure(fg_color=THEME["bg_window"])
+        win.grab_set()
+
+        box = ctk.CTkFrame(win, fg_color="transparent")
+        box.pack(fill="both", expand=True, padx=24, pady=18)
+
+        entries = {}
+        for key, label in [
+            ("old", "Mật khẩu hiện tại"),
+            ("new", "Mật khẩu mới"),
+            ("confirm", "Xác nhận mật khẩu mới"),
+        ]:
+            ctk.CTkLabel(box, text=label, font=ctk.CTkFont(size=12, weight="bold"), text_color=THEME["text_secondary"]).pack(anchor="w", pady=(6, 2))
+            e = ctk.CTkEntry(box, show="*", **INP_KW)
+            e.pack(fill="x", pady=(0, 4))
+            entries[key] = e
+
+        def submit(_=None):
+            old_pw, new_pw, confirm_pw = entries["old"].get(), entries["new"].get(), entries["confirm"].get()
+            if not old_pw or not new_pw or not confirm_pw:
+                messagebox.showerror("Lỗi", "Vui lòng nhập đầy đủ thông tin mật khẩu.", parent=win)
+                return
+            if new_pw != confirm_pw:
+                messagebox.showerror("Lỗi", "Mật khẩu mới và xác nhận mật khẩu không khớp.", parent=win)
+                return
+            ok, msg = self.controllers["user"].change_password(old_pw, new_pw)
+            if not ok:
+                messagebox.showerror("Lỗi", msg, parent=win)
+                return
+            messagebox.showinfo("Thành công", msg, parent=win)
+            win.destroy()
+
+        entries["confirm"].bind("<Return>", submit)
+        make_button(box, "Lưu Mật Khẩu", submit, height=38).pack(fill="x", pady=(14, 0))
+        entries["old"].focus()
 
     def logout(self):
         if messagebox.askyesno("Đăng xuất", "Bạn có chắc chắn muốn đăng xuất khỏi hệ thống?"):

@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from backend.core import create_token, get_current_user, get_db, handle_500, hash_password, ok, require_admin
 from backend.database import Database
 from backend.models import UserModel
-from backend.schemas import LoginRequest, UserCreate, UserLockRequest, UserUpdate
+from backend.schemas import ChangePasswordRequest, LoginRequest, UserCreate, UserLockRequest, UserUpdate
 
 auth_router = APIRouter(prefix="/api/auth", tags=["Auth"])
 users_router = APIRouter(prefix="/api/users", tags=["Users"], dependencies=[Depends(require_admin)])
@@ -30,6 +30,17 @@ def login(req: LoginRequest, db: Database = Depends(get_db)):
 @auth_router.get("/me")
 def get_me(current_user: dict = Depends(get_current_user)):
     return current_user
+
+@auth_router.post("/change-password")
+def change_password(req: ChangePasswordRequest, db: Database = Depends(get_db), current_user: dict = Depends(get_current_user)):
+    old_pw, new_pw = req.old_password.strip(), req.new_password.strip()
+    model = UserModel(db)
+    if not model.verify_password(current_user["id"], hash_password(old_pw)):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Mật khẩu hiện tại không chính xác.")
+    if len(new_pw) < 4:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Mật khẩu mới phải có ít nhất 4 ký tự.")
+    handle_500("đổi mật khẩu", model.set_password, current_user["id"], hash_password(new_pw))
+    return ok("Đổi mật khẩu thành công.")
 
 @users_router.get("")
 def get_users(keyword: Optional[str] = Query(None), db: Database = Depends(get_db)):

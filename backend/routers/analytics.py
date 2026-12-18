@@ -13,7 +13,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
 from backend.core import get_current_user, get_db
 from backend.database import Database
-from backend.models import BookModel, BorrowModel, MemberModel, ReportModel
+from backend.models import BookModel, BorrowModel, FineModel, MemberModel, ReportModel
 
 _AUTH = [Depends(get_current_user)]
 dashboard_router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"], dependencies=_AUTH)
@@ -78,6 +78,8 @@ def _write_xl(wb, title, heading, headers, rows, center=(), right=()):
     for col in ws.columns:
         ws.column_dimensions[col[0].column_letter].width = max(max(len(str(c.value or "")) for c in col) + 3, 10)
 
+_FINE_STATUS = {"unpaid": "Chưa thu", "paid": "Đã thu", "cancelled": "Đã hủy"}
+
 @reports_router.get("/export/excel")
 def export_excel(report_type: str = Query("all"), db: Database = Depends(get_db)):
     wb = openpyxl.Workbook()
@@ -88,6 +90,8 @@ def export_excel(report_type: str = Query("all"), db: Database = Depends(get_db)
                     lambda: [[r["id"], r["member_name"], r["book_title"], r["borrow_date"], r["due_date"], r["return_date"] or "-", r["display_status"], r["renew_count"], r["fine_amount"]] for r in BorrowModel(db).list()], (1, 4, 5, 6, 7, 8), (9,)),
         "members": ("Độc Giả", "DANH SÁCH ĐỘC GIẢ THƯ VIỆN", ["Mã Độc Giả", "Họ Và Tên", "Email", "Số Điện Thoại"],
                     lambda: [[m["id"], m["name"], m["email"], m["phone"]] for m in MemberModel(db).list_raw()], (1, 4), ()),
+        "fines": ("Phiếu Phạt", "BÁO CÁO PHIẾU PHẠT QUÁ HẠN", ["Mã Phiếu", "Độc Giả", "Tên Sách", "Hạn Trả", "Ngày Quá Hạn", "Tiền Phạt (VND)", "Trạng Thái", "Ngày Thu", "Người Thu", "Ghi Chú"],
+                  lambda: [[f["id"], f["member_name"], f["book_title"], f["due_date"], f["overdue_days"], f["fine_amount"], _FINE_STATUS.get(f["status"], f["status"]), f["paid_at"] or "-", f["paid_by"] or "-", f["note"] or "-"] for f in FineModel(db).list()], (1, 4, 5, 7, 8), (6,)),
     }
     for key, (t, h, cols, fn, cen, rgt) in specs.items():
         if report_type in ("all", key):
@@ -103,14 +107,19 @@ def export_pdf(report_type: str = Query("books"), db: Database = Depends(get_db)
                     [["Mã", "Độc Giả", "Tên Sách", "Ngày Mượn", "Hạn Trả", "Trạng Thái", "Phạt"]] +
                     [[str(b["id"]), str(b["member_name"])[:16], str(b["book_title"])[:22], b["borrow_date"], b["due_date"],
                       b["display_status"], f"{b['fine_amount']:,}đ" if b["fine_amount"] else "-"]
-                     for b in BorrowModel(db).list(limit=40)]),
+                     for b in BorrowModel(db).list(limit=200)]),
         "members": lambda: ("DANH SÁCH ĐỘC GIẢ THƯ VIỆN", [40, 160, 180, 120],
                     [["ID", "Họ Và Tên", "Email", "Số Điện Thoại"]] +
-                    [[str(m["id"]), str(m["name"])[:25], str(m["email"])[:30], str(m["phone"])] for m in MemberModel(db).list_raw(limit=50)]),
+                    [[str(m["id"]), str(m["name"])[:25], str(m["email"])[:30], str(m["phone"])] for m in MemberModel(db).list_raw(limit=200)]),
         "books": lambda: ("BÁO CÁO DANH MỤC KHO SÁCH", [35, 175, 125, 105, 35, 35],
                   [["ID", "Tên Sách", "Tác Giả", "Thể Loại", "Tổng", "Sẵn"]] +
                   [[str(b["id"]), str(b["title"])[:26], str(b["author"])[:18], str(b["category"])[:16], str(b["total"]), str(b["available"])]
-                   for b in BookModel(db).list(limit=50)]),
+                   for b in BookModel(db).list(limit=200)]),
+        "fines": lambda: ("BÁO CÁO PHIẾU PHẠT QUÁ HẠN", [30, 95, 135, 65, 50, 70, 65],
+                  [["Mã", "Độc Giả", "Tên Sách", "Hạn Trả", "Quá Hạn", "Tiền Phạt", "Trạng Thái"]] +
+                  [[str(f["id"]), str(f["member_name"])[:16], str(f["book_title"])[:22], f["due_date"], f"{f['overdue_days']} ngày",
+                    f"{f['fine_amount']:,}đ", _FINE_STATUS.get(f["status"], f["status"])]
+                   for f in FineModel(db).list()[:200]]),
     }
     title, widths, data = specs.get(report_type, specs["books"])()
     buf = io.BytesIO()

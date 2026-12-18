@@ -109,6 +109,7 @@ python -m unittest discover tests
 |---|---|---|---|
 | `POST` | `/api/auth/login` | Đăng nhập lấy Bearer Token | Public |
 | `GET` | `/api/auth/me` | Lấy thông tin tài khoản hiện tại | Đã đăng nhập |
+| `POST` | `/api/auth/change-password` | Tự đổi mật khẩu tài khoản đang đăng nhập | Đã đăng nhập |
 
 ### 👥 Người Dùng (Users)
 | Phương thức | Endpoint | Mô tả | Quyền |
@@ -148,7 +149,8 @@ python -m unittest discover tests
 | `GET` | `/api/members` | Danh sách độc giả kèm số sách đang mượn | Đã đăng nhập |
 | `GET` | `/api/members/{id}` | Chi tiết độc giả | Đã đăng nhập |
 | `POST` | `/api/members` | Thêm độc giả mới | Đã đăng nhập |
-| `DELETE` | `/api/members/{id}` | Xóa độc giả | Đã đăng nhập |
+| `PUT` | `/api/members/{id}` | Cập nhật thông tin độc giả | Đã đăng nhập |
+| `DELETE` | `/api/members/{id}` | Xóa độc giả (chặn nếu đang mượn sách hoặc còn phiếu phạt chưa thu) | Đã đăng nhập |
 
 ### 🔄 Mượn / Trả (Borrows)
 | Phương thức | Endpoint | Mô tả | Quyền |

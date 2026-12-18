@@ -25,10 +25,11 @@ def get_category_names(db: Database = Depends(get_db)):
 
 @categories_router.get("/{cat_id}")
 def get_category_by_id(cat_id: int, db: Database = Depends(get_db)):
-    cat = CategoryModel(db).get(cat_id)
+    model = CategoryModel(db)
+    cat = model.get(cat_id)
     if not cat:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy thể loại.")
-    return {**cat, "book_count": 0}
+    return {**cat, "book_count": model.book_count(cat["name"])}
 
 @categories_router.post("", status_code=status.HTTP_201_CREATED)
 def create_category(req: CategoryCreate, db: Database = Depends(get_db)):
@@ -121,6 +122,9 @@ def update_book(book_id: int, req: BookCreate, db: Database = Depends(get_db)):
     old = model.get(book_id)
     if not old:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Không tìm thấy sách với ID: {book_id}")
+    borrowed = max(0, old["total"] - old["available"])
+    if req.total < borrowed:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Tổng số sách ({req.total}) không thể nhỏ hơn số cuốn đang được mượn ({borrowed}).")
     handle_500("cập nhật sách", model.update, book_id, old, t, req.author.strip(), c, req.total, req.cover_image)
     return ok("Cập nhật sách thành công.")
 
@@ -138,6 +142,8 @@ def delete_book(book_id: int, db: Database = Depends(get_db)):
     model = BookModel(db)
     if not model.exists(book_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Không tìm thấy sách với ID: {book_id}")
+    if cnt := model.active_borrow_count(book_id):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Không thể xóa sách vì đang có {cnt} lượt mượn chưa trả.")
     handle_500("xóa sách", model.delete, book_id)
     return ok("Xóa sách thành công.")
 
@@ -148,10 +154,11 @@ def get_members(keyword: Optional[str] = Query(None), db: Database = Depends(get
 
 @members_router.get("/{member_id}")
 def get_member_by_id(member_id: int, db: Database = Depends(get_db)):
-    m = MemberModel(db).get(member_id)
+    model = MemberModel(db)
+    m = model.get(member_id)
     if not m:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Không tìm thấy độc giả với ID: {member_id}")
-    return {**m, "active_borrows": 0}
+    return {**m, "active_borrows": model.active_borrow_count(member_id)}
 
 @members_router.post("", status_code=status.HTTP_201_CREATED)
 def create_member(req: MemberCreate, db: Database = Depends(get_db)):
@@ -161,10 +168,25 @@ def create_member(req: MemberCreate, db: Database = Depends(get_db)):
     new_id = handle_500("thêm độc giả", MemberModel(db).create, n, e, p)
     return ok("Thêm độc giả thành công.", {"member_id": new_id})
 
+@members_router.put("/{member_id}")
+def update_member(member_id: int, req: MemberCreate, db: Database = Depends(get_db)):
+    n, e, p = req.name.strip(), req.email.strip(), req.phone.strip()
+    if not n or "@" not in e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Vui lòng nhập họ tên và email hợp lệ.")
+    model = MemberModel(db)
+    if not model.exists(member_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Không tìm thấy độc giả với ID: {member_id}")
+    handle_500("cập nhật độc giả", model.update, member_id, n, e, p)
+    return ok("Cập nhật độc giả thành công.")
+
 @members_router.delete("/{member_id}")
 def delete_member(member_id: int, db: Database = Depends(get_db)):
     model = MemberModel(db)
     if not model.exists(member_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Không tìm thấy độc giả với ID: {member_id}")
+    if active := model.active_borrow_count(member_id):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Không thể xóa độc giả vì đang mượn {active} cuốn sách chưa trả.")
+    if unpaid := model.unpaid_fine_count(member_id):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Không thể xóa độc giả vì còn {unpaid} phiếu phạt chưa thanh toán.")
     handle_500("xóa độc giả", model.delete, member_id)
     return ok("Xóa độc giả thành công.")

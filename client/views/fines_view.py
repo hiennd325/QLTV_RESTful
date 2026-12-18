@@ -129,7 +129,7 @@ class FinesView(BaseViewMixin, ctk.CTkFrame):
             due_date=fine.get("due_date", ""), fine_str=fine.get("fine_amount"),
             callback=lambda ok, rec: (messagebox.showinfo if ok else messagebox.showerror)(
                 "Thành công" if ok else "Thất bại",
-                f"Đã gửi email nhắc nhở tới {rec}." if ok else f"Không thể gửi email tới {rec}. Kiểm tra .env.",
+                f"Đã lên lịch gửi email nhắc nhở tới {rec}." if ok else f"Không thể gửi email tới {rec}. Kiểm tra .env.",
             ),
         )
 
@@ -139,7 +139,7 @@ class FinesView(BaseViewMixin, ctk.CTkFrame):
         ctrl.send_bulk_reminders_async(
             callback=lambda ok_cnt, total: messagebox.showinfo(
                 "Thông báo" if total == 0 else "Hoàn tất",
-                "Không có bạn đọc nào đến hạn hoặc quá hạn hôm nay." if total == 0 else f"Đã gửi nhắc nhở email thành công cho {ok_cnt}/{total} bạn đọc.",
+                "Không có bạn đọc nào đến hạn hoặc quá hạn hôm nay." if total == 0 else f"Đã lên lịch gửi email nhắc nhở tới {total} bạn đọc (kiểm tra log server nếu cấu hình SMTP lỗi).",
             ),
         )
 

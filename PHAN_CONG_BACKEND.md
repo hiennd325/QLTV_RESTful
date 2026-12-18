@@ -27,6 +27,7 @@
 #### a. Chức năng đảm nhiệm
 - **Đăng nhập (`POST /api/auth/login`)**: Xác thực tài khoản/mật khẩu, sinh Bearer Token (chặn đăng nhập nếu tài khoản bị khóa `is_locked = 1`).
 - **Xác thực phiên (`GET /api/auth/me`)**: Giải mã token, kiểm tra phiên làm việc hiện tại của người dùng.
+- **Đổi mật khẩu (`POST /api/auth/change-password`)**: Cho phép người dùng đang đăng nhập (Admin/Staff) tự đổi mật khẩu của mình sau khi xác thực mật khẩu hiện tại.
 - **Quản lý người dùng (`/api/users`)**: Toàn bộ CRUD tài khoản thủ thư/nhân viên (Staff/Admin).
 - **Khóa & Mở khóa tài khoản (`PUT /api/users/{id}/lock`)**: Cho phép Admin khóa/mở khóa tài khoản nhân viên; chặn tự khóa chính mình và chặn khóa Admin duy nhất đang hoạt động.
 - **Phân quyền RBAC**: Cơ chế bảo vệ endpoint bằng dependency `require_admin`; bảo vệ tài khoản admin duy nhất, không cho tự xóa tài khoản của chính mình.
@@ -54,7 +55,7 @@
 - Router: `backend/routers/auth_users.py`
 - Model: `backend/models/user.py`
 - Token & Bảo mật: `backend/core.py` (`create_token`, `verify_token`, `hash_password`, `get_current_user`, `require_admin`)
-- Schema: `LoginRequest`, `UserCreate`, `UserUpdate`, `UserLockRequest` trong `backend/schemas.py`
+- Schema: `LoginRequest`, `ChangePasswordRequest`, `UserCreate`, `UserUpdate`, `UserLockRequest` trong `backend/schemas.py`
 - Test liên quan: `tests/test_api.py` (Method `test_02_auth_flow`, `test_09_users_and_rbac`)
 
 #### d. Bảng DB liên quan
@@ -85,7 +86,7 @@
 - **Danh sách & Tìm kiếm sách (`GET /api/books`)**: Hỗ trợ tìm kiếm theo từ khóa `keyword` (tìm theo tên sách, tác giả, thể loại).
 - **CRUD Sách (`/api/books/{id}`)**: Thêm sách mới, xem chi tiết, sửa thông tin, xóa sách.
 - **Upload & Cập nhật ảnh bìa sách (`POST /api/books/upload-cover`, `POST /api/books/{book_id}/cover`)**: Tải lên ảnh bìa sách vào thư mục `uploads/covers/` và gắn đường dẫn `cover_image` cho sách.
-- **Ràng buộc tồn kho**: Đảm bảo số lượng sách sẵn có (`available`) không vượt quá tổng số sách (`total`), không được âm.
+- **Ràng buộc tồn kho & bảo vệ xóa**: Đảm bảo khi cập nhật `total` không nhỏ hơn số cuốn đang cho mượn (`total >= old_total - old_available`), `available` không âm, và **chặn xóa sách (`400`)** nếu đang có lượt mượn chưa trả (`BookModel.active_borrow_count`).
 - **Thống kê tồn kho (`GET /api/books/stats/inventory`)**: Báo cáo tổng đầu sách, tổng lượng sách hiện có, số lượng đang mượn.
 
 #### b. Luồng hoạt động (Workflow)
@@ -184,9 +185,10 @@
 
 #### a. Chức năng đảm nhiệm
 - **Danh sách độc giả (`GET /api/members`)**: Lấy danh sách bạn đọc kèm số lượng sách đang mượn thực tế (`active_borrows`).
-- **Chi tiết độc giả (`GET /api/members/{id}`)**: Xem thông tin chi tiết độc giả.
+- **Chi tiết độc giả (`GET /api/members/{id}`)**: Xem thông tin chi tiết độc giả kèm `active_borrows` thực tế.
 - **Thêm độc giả (`POST /api/members`)**: Nhận thông tin bạn đọc (`name`, `email`, `phone`) và lưu vào CSDL.
-- **Xóa độc giả (`DELETE /api/members/{id}`)**: `MemberModel.delete` xóa trực tiếp bản ghi trong `members` (các phiếu mượn liên quan trong `borrows` tự động xóa theo ràng buộc khóa ngoại `ON DELETE CASCADE`).
+- **Cập nhật độc giả (`PUT /api/members/{id}`)**: Cập nhật họ tên, email, số điện thoại bạn đọc qua `MemberModel.update`.
+- **Xóa độc giả (`DELETE /api/members/{id}`)**: Kiểm tra ràng buộc toàn vẹn trước khi xóa — **chặn xóa (`400`)** nếu độc giả đang mượn sách (`active_borrow_count > 0`) hoặc còn phiếu phạt chưa thu (`unpaid_fine_count > 0`).
 
 #### b. Luồng hoạt động (Workflow)
 ```
@@ -196,11 +198,11 @@
 [routers/catalog.py]
    │
    ▼
-[models/member.py: exists & delete]
-   ├── 1. Router kiểm tra độc giả tồn tại qua `MemberModel.exists(10)` (Nếu không có -> 404 Not Found)
-   └── 2. Thực thi xóa trực tiếp:
-          DELETE FROM members WHERE id = 10;
-          (Bảng borrows có ON DELETE CASCADE trên member_id) -> Trả về 200 OK.
+[models/member.py: exists, active_borrow_count, unpaid_fine_count, delete]
+   ├── 1. Kiểm tra độc giả tồn tại qua `MemberModel.exists(10)` (Nếu không có -> 404 Not Found)
+   ├── 2. Kiểm tra đang mượn sách (`active_borrow_count > 0`) hoặc còn phiếu phạt chưa thu (`unpaid_fine_count > 0`) -> 400 Bad Request
+   └── 3. Nếu hợp lệ, thực thi xóa:
+          DELETE FROM members WHERE id = 10; -> Trả về 200 OK.
 ```
 
 #### c. File phụ trách
@@ -236,7 +238,7 @@
 #### a. Chức năng đảm nhiệm
 - **Tra cứu phiếu mượn (`GET /api/borrows`, `GET /api/borrows/book/{book_id}`, `GET /api/borrows/member/{member_id}`)**: Xem toàn bộ phiếu mượn (có tìm kiếm `keyword`) hoặc lọc lịch sử mượn theo từng đầu sách / từng độc giả.
 - **Tạo phiếu mượn (`POST /api/borrows`)**:
-  - Kiểm tra sách có tồn tại và còn trong kho (`available > 0`).
+  - Kiểm tra độc giả (`MemberModel.exists` -> `404`) và sách có tồn tại (`404`) cũng như còn trong kho (`available > 0` -> `400`).
   - Nhận `book_id`, `member_id`, `days` (mặc định `14`), tự động tính `due_date = borrow_date + timedelta(days=days)`.
   - Tạo phiếu mượn với trạng thái `borrowed` và tự động trừ số lượng sách sẵn có: `books.available -= 1`.
 - **Ghi nhận trả sách (`POST /api/borrows/{id}/return`)**:
@@ -256,10 +258,10 @@
   - `GET /api/fines/history?member_id=&limit=`: lịch sử phiếu đã thu.
   - `POST /api/fines/backfill`: đồng bộ thủ công (idempotent) — dọn phiếu `unpaid` không còn áp dụng, chốt phiếu đã trả có phạt, tạo phiếu thiếu cho phiếu đã trả có phạt và cho phiếu đang quá hạn chưa có phiếu, làm mới `overdue_days`/`fine_amount`/snapshot (`member_email`, tên, hạn trả).
   - `GET /api/fines/{id}`: chi tiết phiếu phạt (gồm `member_email`, `overdue_days`).
-  - `POST /api/fines/{id}/pay`: xác nhận thu phạt (chỉ khi `unpaid`, lưu `paid_at`, `paid_by`, `note`).
+  - `POST /api/fines/{id}/pay`: xác nhận thu phạt (chỉ khi `unpaid` và phiếu mượn liên kết đã trả sách; lưu `paid_at`, `paid_by`, `note`).
   - `POST /api/fines/{id}/cancel`: hủy phiếu phạt (chỉ khi `unpaid`).
 - **Gửi Email nhắc nhở (`POST /api/overdue/send-reminder`, `POST /api/overdue/send-bulk`)**:
-  - Gửi email nhắc nhở riêng lẻ hoặc hàng loạt cho các độc giả đến hạn / quá hạn thông qua `backend/core.py` (`send_reminder_email`) chạy nền với `BackgroundTasks`.
+  - Gửi email nhắc nhở riêng lẻ hoặc hàng loạt (kèm số tiền phạt quá hạn tính theo ngày) cho các độc giả đến hạn / quá hạn thông qua `backend/core.py` (`send_reminder_email`) chạy nền với `BackgroundTasks`.
 
 #### b. Luồng hoạt động (Workflow)
 ```
@@ -346,14 +348,14 @@
 
 #### a. Chức năng đảm nhiệm
 - **Tổng quan Dashboard (`GET /api/dashboard`)**:
-  - Thống kê các chỉ số thời gian thực: Tổng đầu sách, tổng số lượng sách, sách sẵn có, sách đang mượn, tổng bạn đọc, tổng phiếu mượn.
+  - Thống kê các chỉ số thời gian thực: Tổng đầu sách, tổng số lượng sách, sách sẵn có, sách đang mượn, tổng bạn đọc, số bạn đọc đang mượn (`active_members_count`), tổng phiếu mượn.
   - Danh sách 8 giao dịch mượn/trả gần nhất (trong `ReportModel.dashboard()`).
 - **Báo cáo & Phân tích (`GET /api/reports`)**:
-  - KPIs hoạt động thư viện.
+  - KPIs hoạt động thư viện (trong đó `fines_total` tính tổng tiền phạt đã thu từ `fine_receipts WHERE status='paid'`).
   - Top sách được mượn nhiều nhất (mặc định `limit=10`).
   - Top các thể loại sách được mượn nhiều nhất.
 - **Xuất báo cáo (`GET /api/reports/export/excel`, `GET /api/reports/export/pdf`)**:
-  - Xuất file Excel (`.xlsx` với `openpyxl`) và PDF (`.pdf` với `reportlab`) cho các báo cáo kho sách, mượn trả và độc giả.
+  - Xuất file Excel (`.xlsx` với `openpyxl`) và PDF (`.pdf` với `reportlab`, tối đa 200 dòng) cho các báo cáo kho sách (`books`), mượn trả (`borrows`), độc giả (`members`) và phiếu phạt (`fines`).
 - **Hạ tầng Server & Database**:
   - Quản lý kết nối MySQL trong `backend/database.py` (mở kết nối mới cho mỗi lần gọi qua `mysql.connector.connect(..., autocommit=True)`).
   - Khởi tạo FastAPI App, cấu hình CORS Middleware, mount `StaticFiles` tại `/uploads`, và cung cấp endpoint hệ thống `GET /`, `GET /health` trong `backend/main.py`.
