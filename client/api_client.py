@@ -272,9 +272,12 @@ class FineAPIController(_BaseController):
         def task():
             try:
                 r = self.api.request("POST", "/api/overdue/send-bulk")
-                cnt = r.json().get("data", {}).get("count", 0) if r.status_code == 200 else 0
+                if r.status_code != 200:
+                    return -1, -1
+                data = r.json().get("data") or {}
+                cnt = int(data.get("count", 0))
             except Exception:
-                cnt = 0
+                return -1, -1
             return cnt, cnt
         _run_async(task, callback)
 

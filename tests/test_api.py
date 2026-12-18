@@ -3,9 +3,10 @@ Kiểm thử toàn diện RESTful API cho LibMaster (new_python)
 """
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from fastapi.testclient import TestClient
-from backend.core import get_db
+from backend.core import get_config, get_db
 from backend.main import app
 
 
@@ -462,9 +463,11 @@ class TestLibraryAPI(unittest.TestCase):
             self.assertGreater(int(receipt.get("fine_amount") or 0), 0)
             self.assertTrue(receipt.get("member_email"))
 
-            # 4b) Không được xác nhận nộp phạt khi sách chưa trả -> 400
+            # 4b) Không được xác nhận nộp phạt hoặc hủy phiếu phạt khi sách chưa trả -> 400
             r_pay_early = self.client.post(f"/api/fines/{fine_id}/pay", json={}, headers=self.staff_headers)
             self.assertEqual(r_pay_early.status_code, 400)
+            r_cancel_early = self.client.post(f"/api/fines/{fine_id}/cancel", json={}, headers=self.staff_headers)
+            self.assertEqual(r_cancel_early.status_code, 400)
 
             # 5) Return; fine must be > 0 and the SAME receipt is finalized (not duplicated)
             r_ret = self.client.post(f"/api/borrows/{borrow_id}/return", headers=self.staff_headers)
@@ -586,6 +589,108 @@ class TestLibraryAPI(unittest.TestCase):
             if borrow_ontime_id:
                 try:
                     self.client.post(f"/api/borrows/{borrow_ontime_id}/return", headers=self.staff_headers)
+                except Exception:
+                    pass
+            if book_id:
+                try:
+                    self.client.delete(f"/api/books/{book_id}", headers=self.staff_headers)
+                except Exception:
+                    pass
+            if member_id:
+                try:
+                    self.client.delete(f"/api/members/{member_id}", headers=self.staff_headers)
+                except Exception:
+                    pass
+
+    def test_11_renew_return_and_concurrent_last_copy(self):
+        uid = int(time.time() * 1000)
+        db = get_db()
+        rate = get_config().get("fine_per_day", 5000)
+        book_id = member_id = None
+        borrow_ids = []
+        try:
+            # 1) Tạo sách chỉ có 1 bản sao và 1 độc giả
+            r_b = self.client.post("/api/books", json={
+                "title": f"Sách Bản Cuối {uid}",
+                "author": "Tác Giả C1",
+                "category": "Công Nghệ",
+                "total": 1,
+            }, headers=self.staff_headers)
+            self.assertEqual(r_b.status_code, 201)
+            book_id = r_b.json()["data"]["book_id"]
+
+            r_m = self.client.post("/api/members", json={
+                "name": f"Độc Giả C1 {uid}",
+                "email": f"c1_{uid}@example.com",
+                "phone": "0900008888",
+            }, headers=self.staff_headers)
+            self.assertEqual(r_m.status_code, 201)
+            member_id = r_m.json()["data"]["member_id"]
+
+            # 2) Mượn đồng thời bản sách cuối cùng bằng 2 luồng -> đúng 1 thành công (201), 1 bị từ chối (400)
+            def _try_borrow():
+                with TestClient(app) as c:
+                    return c.post("/api/borrows", json={
+                        "book_id": book_id,
+                        "member_id": member_id,
+                        "days": 7,
+                    }, headers=self.staff_headers)
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f1 = pool.submit(_try_borrow)
+                f2 = pool.submit(_try_borrow)
+                responses = [f1.result(), f2.result()]
+
+            statuses = sorted(r.status_code for r in responses)
+            self.assertEqual(statuses, [201, 400], f"Mượn đồng thời bản cuối phải trả [201, 400], thực tế: {statuses}")
+            ok_resp = next(r for r in responses if r.status_code == 201)
+            borrow_id = ok_resp.json()["data"]["borrow_id"]
+            borrow_ids.append(borrow_id)
+
+            book_after = self.client.get(f"/api/books/{book_id}", headers=self.staff_headers).json()
+            self.assertEqual(book_after["available"], 0)
+
+            # 3) Gia hạn lần 1 & lần 2 thành công (200), gia hạn lần 3 bị từ chối (400)
+            r_ren1 = self.client.post(f"/api/borrows/{borrow_id}/renew", json={"days": 7}, headers=self.staff_headers)
+            self.assertEqual(r_ren1.status_code, 200)
+            self.assertEqual(r_ren1.json()["data"]["renew_count"], 1)
+
+            r_ren2 = self.client.post(f"/api/borrows/{borrow_id}/renew", json={"days": 7}, headers=self.staff_headers)
+            self.assertEqual(r_ren2.status_code, 200)
+            self.assertEqual(r_ren2.json()["data"]["renew_count"], 2)
+
+            r_ren3 = self.client.post(f"/api/borrows/{borrow_id}/renew", json={"days": 7}, headers=self.staff_headers)
+            self.assertEqual(r_ren3.status_code, 400)
+
+            # 4) Trả đúng hạn -> overdue_days == 0, fine_amount == 0
+            r_ret_ontime = self.client.post(f"/api/borrows/{borrow_id}/return", headers=self.staff_headers)
+            self.assertEqual(r_ret_ontime.status_code, 200)
+            ret_ok = r_ret_ontime.json()
+            self.assertEqual(ret_ok["overdue_days"], 0)
+            self.assertEqual(ret_ok["fine_amount"], 0)
+
+            # 5) Trả muộn 2 ngày -> overdue_days == 2, fine_amount == 2 * fine_per_day (mặc định 10.000đ)
+            r_b2 = self.client.post("/api/borrows", json={
+                "book_id": book_id,
+                "member_id": member_id,
+                "days": 7,
+            }, headers=self.staff_headers)
+            self.assertEqual(r_b2.status_code, 201)
+            borrow2_id = r_b2.json()["data"]["borrow_id"]
+            borrow_ids.append(borrow2_id)
+
+            two_days_ago = (date.today() - timedelta(days=2)).strftime("%Y-%m-%d")
+            db.execute("UPDATE borrows SET due_date=%s WHERE id=%s", (two_days_ago, borrow2_id))
+
+            r_ret_late = self.client.post(f"/api/borrows/{borrow2_id}/return", headers=self.staff_headers)
+            self.assertEqual(r_ret_late.status_code, 200)
+            ret_late = r_ret_late.json()
+            self.assertEqual(ret_late["overdue_days"], 2)
+            self.assertEqual(ret_late["fine_amount"], 2 * rate)
+        finally:
+            for bid in borrow_ids:
+                try:
+                    db.execute("DELETE FROM fine_receipts WHERE borrow_id=%s", (bid,))
                 except Exception:
                     pass
             if book_id:

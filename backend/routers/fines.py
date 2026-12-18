@@ -56,14 +56,18 @@ def get_fine_by_id(fine_id: int, db: Database = Depends(get_db)):
     return fine
 
 
+def _require_returned_if_linked(db: Database, fine: dict, msg: str):
+    if fine.get("borrow_id"):
+        borrow = BorrowModel(db).get(fine["borrow_id"])
+        if borrow and borrow.get("status") == "borrowed":
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, msg)
+
+
 @fines_router.post("/{fine_id}/pay")
 def pay_fine(fine_id: int, req: FineActionRequest, db: Database = Depends(get_db), current_user: dict = Depends(get_current_user)):
     model = FineModel(db)
     fine = _require_unpaid(model, fine_id)
-    if fine.get("borrow_id"):
-        borrow = BorrowModel(db).get(fine["borrow_id"])
-        if borrow and borrow.get("status") == "borrowed":
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Vui lòng trả sách trước khi xác nhận thu tiền phạt.")
+    _require_returned_if_linked(db, fine, "Vui lòng trả sách trước khi xác nhận thu tiền phạt.")
     paid_by = current_user.get("full_name") or current_user.get("username")
     return ok("Xác nhận nộp phạt thành công.", handle_500("xác nhận nộp phạt", model.confirm_payment, fine_id, paid_by, req.note))
 
@@ -71,5 +75,6 @@ def pay_fine(fine_id: int, req: FineActionRequest, db: Database = Depends(get_db
 @fines_router.post("/{fine_id}/cancel")
 def cancel_fine(fine_id: int, req: FineActionRequest, db: Database = Depends(get_db)):
     model = FineModel(db)
-    _require_unpaid(model, fine_id)
+    fine = _require_unpaid(model, fine_id)
+    _require_returned_if_linked(db, fine, "Vui lòng trả sách trước khi hủy phiếu phạt.")
     return ok("Đã hủy phiếu phạt.", handle_500("hủy phiếu phạt", model.cancel, fine_id, req.note))

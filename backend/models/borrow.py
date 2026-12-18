@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import date
 from backend.core import BORROW_SELECT, display_status, parse_date
 
@@ -39,17 +40,51 @@ class BorrowModel:
     def get(self, borrow_id: int) -> dict | None:
         return self.db.one("SELECT * FROM borrows WHERE id=%s", (borrow_id,))
 
-    def create(self, book_id: int, member_id: int, borrow_date: str, due_date: str) -> int:
-        bid = self.db.execute("INSERT INTO borrows (book_id, member_id, borrow_date, due_date, status, renew_count) VALUES (%s, %s, %s, %s, 'borrowed', 0)", (book_id, member_id, borrow_date, due_date))
-        self.db.execute("UPDATE books SET available = available - 1 WHERE id=%s", (book_id,))
-        return bid
+    def create(self, book_id: int, member_id: int, borrow_date: str, due_date: str) -> int | None:
+        if self.db.connection_error:
+            raise RuntimeError(f"Chưa kết nối được MySQL: {self.db.connection_error}")
+        with closing(self.db.get_connection()) as conn:
+            conn.autocommit = False
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("UPDATE books SET available = available - 1 WHERE id=%s AND available > 0", (book_id,))
+                    if cur.rowcount == 0:
+                        conn.rollback()
+                        return None
+                    cur.execute(
+                        "INSERT INTO borrows (book_id, member_id, borrow_date, due_date, status, renew_count) VALUES (%s, %s, %s, %s, 'borrowed', 0)",
+                        (book_id, member_id, borrow_date, due_date),
+                    )
+                    bid = cur.lastrowid
+                conn.commit()
+                return bid
+            except Exception:
+                conn.rollback()
+                raise
 
     def renew(self, borrow_id: int, new_due_date: str):
         self.db.execute("UPDATE borrows SET due_date=%s, renew_count=COALESCE(renew_count, 0) + 1 WHERE id=%s", (new_due_date, borrow_id))
 
-    def mark_returned(self, borrow_id: int, book_id: int, return_date: str, fine_amount: int):
-        self.db.execute("UPDATE borrows SET return_date=%s, fine_amount=%s, status='returned' WHERE id=%s", (return_date, fine_amount, borrow_id))
-        self.db.execute("UPDATE books SET available = available + 1 WHERE id=%s", (book_id,))
+    def mark_returned(self, borrow_id: int, book_id: int, return_date: str, fine_amount: int) -> bool:
+        if self.db.connection_error:
+            raise RuntimeError(f"Chưa kết nối được MySQL: {self.db.connection_error}")
+        with closing(self.db.get_connection()) as conn:
+            conn.autocommit = False
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE borrows SET return_date=%s, fine_amount=%s, status='returned' WHERE id=%s AND status='borrowed'",
+                        (return_date, fine_amount, borrow_id),
+                    )
+                    if cur.rowcount == 0:
+                        conn.rollback()
+                        return False
+                    cur.execute("UPDATE books SET available = available + 1 WHERE id=%s", (book_id,))
+                conn.commit()
+                return True
+            except Exception:
+                conn.rollback()
+                raise
 
     def overdue(self, today: date, fine_per_day: int) -> dict:
         rows = self.db.query(

@@ -46,6 +46,8 @@ def borrow_book(req: BorrowCreate, db: Database = Depends(get_db)):
     b_date = date.today()
     b_str, d_str = b_date.strftime("%Y-%m-%d"), (b_date + timedelta(days=req.days)).strftime("%Y-%m-%d")
     new_id = handle_500("ghi nhận mượn", BorrowModel(db).create, req.book_id, req.member_id, b_str, d_str)
+    if new_id is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Sách này hiện đã được mượn hết.")
     return ok(f"Đã ghi nhận mượn sách. Hạn trả: {d_str}", {"borrow_id": new_id, "borrow_date": b_str, "due_date": d_str})
 
 @borrows_router.post("/{borrow_id}/renew")
@@ -72,7 +74,9 @@ def return_book(borrow_id: int, db: Database = Depends(get_db), cfg: dict = Depe
     over_days = max(0, (ret_date - parse_date(b["due_date"])).days)
     fine = over_days * cfg.get("fine_per_day", 5000)
     ret_str = ret_date.strftime("%Y-%m-%d")
-    handle_500("trả sách", model.mark_returned, borrow_id, b["book_id"], ret_str, fine)
+    updated = handle_500("trả sách", model.mark_returned, borrow_id, b["book_id"], ret_str, fine)
+    if not updated:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Sách này đã được trả trước đó.")
     if fine > 0:
         try:
             FineModel(db).create_from_borrow(borrow_id, fine, over_days)

@@ -118,30 +118,40 @@ class FinesView(BaseViewMixin, ctk.CTkFrame):
         self._finish(*ctrl.cancel_fine(fine["id"], note.strip() or None))
 
     def do_send_single_reminder(self):
-        if not (ctrl := self._ctrl()) or not (fine := self._selected_fine("Vui lòng chọn một phiếu phạt để gửi email nhắc nhở.")):
+        if not (ctrl := self._ctrl()) or not (fine := self._selected_unpaid("Vui lòng chọn một phiếu phạt để gửi email nhắc nhở.", "gửi nhắc nhở")):
             return
         recipient = (fine.get("member_email") or "").strip()
         if not recipient:
             messagebox.showwarning("Thiếu email", "Độc giả của phiếu phạt này chưa có địa chỉ email. Vui lòng cập nhật email độc giả trước khi gửi nhắc nhở.")
             return
+
+        def _on_single_done(ok, rec):
+            self.after(0, lambda: (messagebox.showinfo if ok else messagebox.showerror)(
+                "Thành công" if ok else "Thất bại",
+                f"Đã lên lịch gửi email nhắc nhở tới {rec}." if ok else f"Không thể gửi email tới {rec}. Kiểm tra .env.",
+            ))
+
         ctrl.send_single_reminder_async(
             recipient=recipient, name=fine.get("member_name", ""), book_title=fine.get("book_title", ""),
             due_date=fine.get("due_date", ""), fine_str=fine.get("fine_amount"),
-            callback=lambda ok, rec: (messagebox.showinfo if ok else messagebox.showerror)(
-                "Thành công" if ok else "Thất bại",
-                f"Đã lên lịch gửi email nhắc nhở tới {rec}." if ok else f"Không thể gửi email tới {rec}. Kiểm tra .env.",
-            ),
+            callback=_on_single_done,
         )
 
     def do_send_bulk_reminders(self):
         if not (ctrl := self._ctrl()):
             return
-        ctrl.send_bulk_reminders_async(
-            callback=lambda ok_cnt, total: messagebox.showinfo(
-                "Thông báo" if total == 0 else "Hoàn tất",
-                "Không có bạn đọc nào đến hạn hoặc quá hạn hôm nay." if total == 0 else f"Đã lên lịch gửi email nhắc nhở tới {total} bạn đọc (kiểm tra log server nếu cấu hình SMTP lỗi).",
-            ),
-        )
+
+        def _on_bulk_done(ok_cnt, total):
+            def _notify():
+                if total < 0:
+                    messagebox.showerror("Thất bại", "Không thể gửi yêu cầu nhắc nhở hàng loạt. Kiểm tra kết nối máy chủ hoặc phiên đăng nhập.")
+                elif total == 0:
+                    messagebox.showinfo("Thông báo", "Không có bạn đọc nào đến hạn hoặc quá hạn hôm nay.")
+                else:
+                    messagebox.showinfo("Hoàn tất", f"Đã lên lịch gửi email nhắc nhở tới {total} bạn đọc (kiểm tra log server nếu cấu hình SMTP lỗi).")
+            self.after(0, _notify)
+
+        ctrl.send_bulk_reminders_async(callback=_on_bulk_done)
 
     def show_history(self):
         if not (ctrl := self._ctrl()):
