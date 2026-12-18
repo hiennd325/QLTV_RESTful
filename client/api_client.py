@@ -115,11 +115,11 @@ class UserAPIController(_BaseController):
     def add_user(self, username, password, full_name, role="staff"):
         return self._post("/api/users", "Thêm người dùng thành công.", "Lỗi khi thêm người dùng.", json={"username": username, "password": password, "full_name": full_name, "role": role})
 
-    def update_user(self, user_id, full_name, role, password=None, current_user_id=None):
+    def update_user(self, user_id, full_name, role, password=None):
         payload = {"full_name": full_name, "role": role, **({"password": password} if password else {})}
         return self._put(f"/api/users/{user_id}", "Cập nhật người dùng thành công.", "Lỗi khi cập nhật người dùng.", json=payload)
 
-    def delete_user(self, user_id, current_user_id=None):
+    def delete_user(self, user_id):
         return self._delete(f"/api/users/{user_id}", "Xóa người dùng thành công.", "Lỗi khi xóa người dùng.")
 
     def toggle_user_lock(self, user_id, is_locked):
@@ -232,33 +232,24 @@ class BorrowAPIController(_BaseController):
 
 class FineAPIController(_BaseController):
     def get_fines(self, keyword=None, status=None):
-        params = {}
-        if keyword:
-            params["keyword"] = keyword
-        if status:
-            params["status"] = status
+        params = {k: v for k, v in (("keyword", keyword), ("status", status)) if v}
         return self.api.get_json("/api/fines", params=params or None, default=[])
 
-    def get_summary(self):
-        return self.api.get_json("/api/fines/summary", default={})
+    def get_summary(self, sync=True):
+        return self.api.get_json("/api/fines/summary", params=None if sync else {"sync": "false"}, default={})
 
     def get_history(self, member_id=None, limit=100):
-        params = {"limit": limit}
-        if member_id:
-            params["member_id"] = member_id
+        params = {"limit": limit, **({"member_id": member_id} if member_id else {})}
         return self.api.get_json("/api/fines/history", params=params, default=[])
 
     def confirm_payment(self, fine_id, note=None):
-        return self._post(f"/api/fines/{fine_id}/pay", "Xác nhận nộp phạt thành công.",
-                          "Không thể xác nhận nộp phạt.", json={"note": note} if note else {})
+        return self._post(f"/api/fines/{fine_id}/pay", "Xác nhận nộp phạt thành công.", "Không thể xác nhận nộp phạt.", json={"note": note} if note else {})
 
     def cancel_fine(self, fine_id, note=None):
-        return self._post(f"/api/fines/{fine_id}/cancel", "Đã hủy phiếu phạt.",
-                          "Không thể hủy phiếu phạt.", json={"note": note} if note else {})
+        return self._post(f"/api/fines/{fine_id}/cancel", "Đã hủy phiếu phạt.", "Không thể hủy phiếu phạt.", json={"note": note} if note else {})
 
     def backfill_fines(self):
-        return self._post("/api/fines/backfill", "Đã đồng bộ phiếu phạt cũ.",
-                          "Không thể đồng bộ phiếu phạt cũ.")
+        return self._post("/api/fines/backfill", "Đã đồng bộ phiếu phạt cũ.", "Không thể đồng bộ phiếu phạt cũ.")
 
     def send_single_reminder_async(self, recipient, name, book_title, due_date, fine_str, callback):
         def task():

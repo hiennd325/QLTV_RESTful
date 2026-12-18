@@ -1,5 +1,5 @@
-import base64, hashlib, hmac, json, logging, smtplib, time
-from datetime import date
+import base64, hashlib, hmac, json, logging, os, smtplib, time
+from datetime import date, datetime
 from email.message import EmailMessage
 from functools import lru_cache
 from fastapi import Depends, HTTPException, Security, status
@@ -9,6 +9,7 @@ from backend.database import Database
 
 logger = logging.getLogger(__name__)
 SECRET_KEY, TOKEN_EXPIRY_SECONDS = "libmaster_secret_key_change_in_production", 86400 * 7
+UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
 security = HTTPBearer(auto_error=False)
 _db_instance = None
 
@@ -41,6 +42,9 @@ def verify_token(token: str) -> dict | None:
     except Exception:
         return None
 
+def parse_date(val):
+    return datetime.strptime(val, "%Y-%m-%d").date() if isinstance(val, str) else val
+
 def display_status(st: str, due_date, today=None) -> str:
     if st != "borrowed":
         return "Đã trả"
@@ -49,13 +53,9 @@ def display_status(st: str, due_date, today=None) -> str:
 def ok(message: str, data: dict | None = None) -> dict:
     return {"success": True, "message": message, "data": data}
 
-def handle_500(label: str, fn, *args, val_code=None, **kwargs):
+def handle_500(label: str, fn, *args, **kwargs):
     try:
         return fn(*args, **kwargs)
-    except ValueError as ve:
-        if val_code is None:
-            raise
-        raise HTTPException(val_code, str(ve))
     except Exception as ex:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"Lỗi khi {label}: {ex}")
 

@@ -209,11 +209,9 @@ new_python/
 │   │   ├── catalog.py
 │   │   ├── circulation.py
 │   │   └── fines.py          # Router /api/fines
-│   ├── auth_token.py         # HMAC-SHA256 token (create_token, verify_token)
+│   ├── core.py               # Token HMAC-SHA256, FastAPI dependencies (DB, Auth, RBAC), SMTP mailer & helpers
 │   ├── database.py           # Kết nối & quản lý MySQL connection
-│   ├── dependencies.py       # FastAPI dependency injection (DB, Auth, RBAC)
-│   ├── mailer.py             # Dịch vụ gửi email thông báo / quá hạn
-│   ├── schemas.py            # Pydantic schemas (Request & Response validation)
+│   ├── schemas.py            # Pydantic schemas (Request validation)
 │   └── main.py               # FastAPI App instance & RESTful API entrypoint
 │
 ├── client/                   # Toàn bộ ứng dụng Desktop GUI (CustomTkinter)
@@ -238,7 +236,8 @@ new_python/
 ├── scripts/                  # Bộ tiện ích khởi tạo và quản lý dữ liệu CSDL
 │   ├── schema.sql            # Cấu trúc bảng MySQL
 │   ├── reset_db.py           # Dọn dẹp và đặt lại CSDL
-│   └── seed_data.py          # Chèn dữ liệu mẫu thực tế
+│   ├── seed_data.py          # Chèn dữ liệu mẫu thực tế
+│   └── test_mail.py          # Kiểm tra cấu hình gửi email SMTP trong .env
 │
 ├── tests/                    # Bộ kiểm thử tự động API & GUI Client
 │   ├── test_api.py

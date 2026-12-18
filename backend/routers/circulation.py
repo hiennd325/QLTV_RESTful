@@ -1,8 +1,8 @@
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Optional
 import logging
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from backend.core import get_config, get_current_user, get_db, handle_500, ok, send_reminder_email
+from backend.core import get_config, get_current_user, get_db, handle_500, ok, parse_date, send_reminder_email
 from backend.database import Database
 from backend.models import BookModel, BorrowModel, FineModel
 from backend.schemas import BorrowCreate, BorrowRenew, EmailReminderRequest
@@ -12,9 +12,6 @@ logger = logging.getLogger(__name__)
 _AUTH = [Depends(get_current_user)]
 borrows_router = APIRouter(prefix="/api/borrows", tags=["Borrows"], dependencies=_AUTH)
 overdue_router = APIRouter(prefix="/api/overdue", tags=["Overdue"], dependencies=_AUTH)
-
-def _parse_date(val):
-    return datetime.strptime(val, "%Y-%m-%d").date() if isinstance(val, str) else val
 
 def _get_active_borrow(model: BorrowModel, borrow_id: int, returned_msg: str):
     b = model.get(borrow_id)
@@ -57,7 +54,7 @@ def renew_book(borrow_id: int, req: Optional[BorrowRenew] = None, db: Database =
     renews = b.get("renew_count") or 0
     if renews >= 2:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Phiếu mượn này đã đạt giới hạn gia hạn tối đa (2 lần).")
-    due = _parse_date(b["due_date"])
+    due = parse_date(b["due_date"])
     if due < date.today():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Phiếu mượn đã quá hạn, không thể gia hạn. Vui lòng thanh toán phạt và hoàn trả sách.")
     new_due = (due + timedelta(days=days)).strftime("%Y-%m-%d")
@@ -70,7 +67,7 @@ def return_book(borrow_id: int, db: Database = Depends(get_db), cfg: dict = Depe
     model = BorrowModel(db)
     b = _get_active_borrow(model, borrow_id, "Sách này đã được trả trước đó.")
     ret_date = date.today()
-    over_days = max(0, (ret_date - _parse_date(b["due_date"])).days)
+    over_days = max(0, (ret_date - parse_date(b["due_date"])).days)
     fine = over_days * cfg.get("fine_per_day", 5000)
     ret_str = ret_date.strftime("%Y-%m-%d")
     handle_500("trả sách", model.mark_returned, borrow_id, b["book_id"], ret_str, fine)

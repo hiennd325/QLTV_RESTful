@@ -63,26 +63,16 @@ def build_header(parent, title, pady=16, search=None) -> tuple[ctk.CTkFrame, ctk
     return header, var
 
 
-def build_treeview(parent, columns, headings=None, widths=None, anchors=None, show="headings", selectmode="browse", height=12, **kwargs) -> tuple[ctk.CTkFrame, ttk.Treeview]:
-    if headings is None and columns and isinstance(columns[0], tuple):
-        columns, headings, widths, anchors = map(list, zip(*columns))
+def build_treeview(parent, cols, show="headings", selectmode="browse", height=12, **kwargs) -> tuple[ctk.CTkFrame, ttk.Treeview]:
     container = ctk.CTkFrame(parent, fg_color="transparent")
-    tree = ttk.Treeview(container, columns=columns, show=show, selectmode=selectmode, height=height, **kwargs)
+    tree = ttk.Treeview(container, columns=[c[0] for c in cols], show=show, selectmode=selectmode, height=height, **kwargs)
     vsb = ttk.Scrollbar(container, orient="vertical", command=tree.yview)
     tree.configure(yscrollcommand=vsb.set)
     vsb.pack(side="right", fill="y")
     tree.pack(side="left", fill="both", expand=True)
-
-    for i, col in enumerate(columns):
-        title = headings.get(col, col) if isinstance(headings, dict) else (headings[i] if headings and i < len(headings) else col)
-        anchor = anchors.get(col, "w") if isinstance(anchors, dict) else (anchors[i] if anchors and i < len(anchors) else "w")
-        col_kw = {"anchor": anchor}
-        if isinstance(widths, dict) and col in widths:
-            col_kw["width"] = widths[col]
-        elif isinstance(widths, (list, tuple)) and i < len(widths):
-            col_kw["width"] = widths[i]
+    for col, title, width, anchor in cols:
         tree.heading(col, text=title, anchor=anchor)
-        tree.column(col, **col_kw)
+        tree.column(col, width=width, anchor=anchor)
     return container, tree
 
 
@@ -92,6 +82,23 @@ def build_table_card(parent, cols, pady=0, **kw) -> tuple[ctk.CTkFrame, ttk.Tree
     container, tree = build_treeview(card, cols, **kw)
     container.pack(fill="both", expand=True, padx=14, pady=14)
     return card, tree
+
+
+def show_table_dialog(parent, title, cols, rows, geometry="720x420", header=None, empty_msg=None):
+    win = ctk.CTkToplevel(parent)
+    win.title(title)
+    win.geometry(geometry)
+    win.grab_set()
+    ctk.CTkLabel(win, text=header or title, font=ctk.CTkFont(size=16, weight="bold"), text_color=THEME["text_primary"]).pack(anchor="w", padx=16, pady=12)
+    box = ctk.CTkFrame(win, fg_color=THEME["card_bg"], corner_radius=RADIUS["card"])
+    box.pack(fill="both", expand=True, padx=16, pady=(0, 16))
+    if not rows and empty_msg:
+        ctk.CTkLabel(box, text=empty_msg, font=ctk.CTkFont(size=13), text_color=THEME["text_muted"]).pack(expand=True)
+        return win
+    tree_box, tree = build_treeview(box, cols)
+    tree_box.pack(fill="both", expand=True, padx=10, pady=10)
+    fill_tree(tree, rows)
+    return win
 
 
 def fill_tree(tree, rows, tags_fn=None):

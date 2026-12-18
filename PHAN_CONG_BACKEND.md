@@ -54,7 +54,7 @@
 - Router: `backend/routers/auth_users.py`
 - Model: `backend/models/user.py`
 - Token & Bảo mật: `backend/core.py` (`create_token`, `verify_token`, `hash_password`, `get_current_user`, `require_admin`)
-- Schema: `LoginRequest`, `UserCreate`, `UserUpdate`, `UserLock` trong `backend/schemas.py`
+- Schema: `LoginRequest`, `UserCreate`, `UserUpdate`, `UserLockRequest` trong `backend/schemas.py`
 - Test liên quan: `tests/test_api.py` (Method `test_02_auth_flow`, `test_09_users_and_rbac`)
 
 #### d. Bảng DB liên quan
@@ -69,7 +69,7 @@
 #### e. Cần học gì & Học ở đâu?
 - **Kiến thức cần học**:
   - Cơ chế xác thực HTTP Authorization Header (Bearer Token).
-  - FastAPI Security: `OAuth2PasswordBearer`, Dependency Injection với `Depends()`.
+  - FastAPI Security: `HTTPBearer`, Dependency Injection với `Depends()`.
   - Thuật toán băm mật khẩu an toàn (`hashlib`, `bcrypt`, `secrets`).
   - Xử lý mã lỗi HTTP: `401 Unauthorized`, `403 Forbidden`, `409 Conflict`.
 - **Tài liệu tham khảo**:
@@ -122,7 +122,7 @@
 #### e. Cần học gì & Học ở đâu?
 - **Kiến thức cần học**:
   - FastAPI Query Parameters (`keyword: Optional[str] = None`) và Path Parameters (`id: int`).
-  - Pydantic Model Validation: Custom validator kiểm tra `available <= total`.
+  - Pydantic Field Validation (`total: int = Field(gt=0)`) và logic tính tồn kho `available` khi cập nhật trong `BookModel.update`.
   - Truy vấn MySQL: `LIKE %keyword%`, `SUM()`, `COUNT()`.
 - **Tài liệu tham khảo**:
   - [FastAPI Query Parameters and String Validations](https://fastapi.tiangolo.com/tutorial/query-params/)
@@ -148,8 +148,8 @@
 [routers/catalog.py]
    │
    ▼
-[models/category.py: update]
-   ├── 1. Kiểm tra ID thể loại có tồn tại không.
+[models/category.py: rename]
+   ├── 1. Router kiểm tra trùng tên và kiểm tra ID thể loại tồn tại qua `CategoryModel.get(3)`.
    ├── 2. Thực thi tuần tự 2 câu lệnh UPDATE (với `autocommit=True`):
    │      - UPDATE categories SET name = 'Công Nghệ Thông Tin' WHERE id = 3;
    │      - UPDATE books SET category = 'Công Nghệ Thông Tin' WHERE category = 'CNTT';
@@ -196,8 +196,8 @@
 [routers/catalog.py]
    │
    ▼
-[models/member.py: delete]
-   ├── 1. Kiểm tra độc giả tồn tại qua get_by_id(10) (Nếu không có -> 404 Not Found)
+[models/member.py: exists & delete]
+   ├── 1. Router kiểm tra độc giả tồn tại qua `MemberModel.exists(10)` (Nếu không có -> 404 Not Found)
    └── 2. Thực thi xóa trực tiếp:
           DELETE FROM members WHERE id = 10;
           (Bảng borrows có ON DELETE CASCADE trên member_id) -> Trả về 200 OK.
@@ -219,7 +219,7 @@
 
 #### e. Cần học gì & Học ở đâu?
 - **Kiến thức cần học**:
-  - Pydantic Request Body & Response Schema (`MemberCreate`, `MemberResponse`).
+  - Pydantic Request Body (`MemberCreate`) và kiểm tra dữ liệu đầu vào.
   - `LEFT JOIN` và `GROUP BY` để tính toán trường động `active_borrows`.
   - Ràng buộc khóa ngoại `ON DELETE CASCADE` trong MySQL.
 - **Tài liệu tham khảo**:
@@ -252,7 +252,7 @@
   - Endpoint tương thích ngược; có đồng bộ phiếu phạt best-effort (try/except + log) trước khi trả về.
 - **Quản lý phiếu phạt (`/api/fines`)** (đồng bộ idempotent, tự tạo/làm mới phiếu cho mọi phiếu mượn đang quá hạn `borrowed & due_date < today`):
   - `GET /api/fines?keyword=&status=`: chạy đồng bộ rồi trả danh sách phiếu phạt (tìm theo mã phiếu/mã mượn/tên độc giả/tên sách).
-  - `GET /api/fines/summary`: chạy đồng bộ rồi tổng hợp số lượng/tổng tiền theo trạng thái `unpaid/paid/cancelled`.
+  - `GET /api/fines/summary?sync=true`: tổng hợp số lượng/tổng tiền theo trạng thái `unpaid/paid/cancelled` (mặc định chạy đồng bộ trước; có thể truyền `sync=false` để bỏ qua đồng bộ lặp khi vừa gọi `/api/fines`).
   - `GET /api/fines/history?member_id=&limit=`: lịch sử phiếu đã thu.
   - `POST /api/fines/backfill`: đồng bộ thủ công (idempotent) — dọn phiếu `unpaid` không còn áp dụng, chốt phiếu đã trả có phạt, tạo phiếu thiếu cho phiếu đã trả có phạt và cho phiếu đang quá hạn chưa có phiếu, làm mới `overdue_days`/`fine_amount`/snapshot (`member_email`, tên, hạn trả).
   - `GET /api/fines/{id}`: chi tiết phiếu phạt (gồm `member_email`, `overdue_days`).
@@ -267,10 +267,10 @@
 [Client] ──> POST /api/borrows (book_id=3, member_id=2, days=14)
    │
    ▼
-[models/borrow.py: create_borrow]
-   ├── Kiểm tra books.available > 0 (Nếu hết sách báo lỗi 400)
+[routers/circulation.py + models/borrow.py: create]
+   ├── Kiểm tra sách tồn tại và `books.available > 0` (Nếu không có -> 404, hết sách -> 400)
    ├── Tính due_date = borrow_date + timedelta(days=14)
-   ├── INSERT INTO borrows (book_id, member_id, borrow_date, due_date, status='borrowed')
+   ├── INSERT INTO borrows (book_id, member_id, borrow_date, due_date, status, renew_count)
    ├── UPDATE books SET available = available - 1 WHERE id = 3;
    └── Trả về 201 Created.
 
@@ -283,15 +283,16 @@
    ├── fine_amount = overdue_days * FINE_PER_DAY (ví dụ: 3 ngày * 5000 = 15000 VNĐ)
    ├── UPDATE borrows SET return_date=today, fine_amount=..., status='returned' WHERE id=7;
    ├── UPDATE books SET available = available + 1 WHERE id = borrow.book_id;
-   ├── Nếu fine_amount > 0: FineModel.create_from_borrow(...) -> tạo fine_receipts (unpaid)
+   ├── Nếu fine_amount > 0: FineModel.create_from_borrow(...) -> tạo mới hoặc chốt phiếu `unpaid` hiện có trong `fine_receipts`
    └── Trả về thông tin phiếu trả và tiền phạt (response shape không đổi).
 
 --- 3. LUỒNG DANH SÁCH QUÁ HẠN & GỬI EMAIL ---
 [Client] ──> GET /api/overdue
    │
    ▼
-[models/borrow.py: get_overdue_list]
-   ├── Query JOIN borrows + members + books WHERE status='borrowed' AND due_date < CURDATE()
+[routers/circulation.py + models/borrow.py: overdue]
+   ├── Đồng bộ phiếu phạt best-effort qua `FineModel.backfill(...)`
+   ├── Query JOIN borrows + members + books WHERE status='borrowed' AND due_date < today
    └── Tính overdue_days và fine_amount tạm tính cho từng bạn đọc.
 
 [Client] ──> POST /api/overdue/send-reminder | POST /api/overdue/send-bulk
@@ -303,8 +304,8 @@
 #### c. File phụ trách
 - Router: `backend/routers/circulation.py` (`/api/borrows`, `/api/overdue`), `backend/routers/fines.py` (`/api/fines`)
 - Model: `backend/models/borrow.py` (phối hợp cập nhật `backend/models/book.py`), `backend/models/fine.py` (`fine_receipts`)
-- Email: `backend/core.py` (`send_reminder_email`)
-- Schema: `BorrowCreate`, `BorrowRenew`, `EmailReminderRequest`, `FinePayRequest`, `FineCancelRequest` trong `backend/schemas.py`
+- Email & Helpers: `backend/core.py` (`send_reminder_email`, `parse_date`), `scripts/test_mail.py`
+- Schema: `BorrowCreate`, `BorrowRenew`, `EmailReminderRequest`, `FineActionRequest` trong `backend/schemas.py`
 - Cấu hình: `config.py` (biến `FINE_PER_DAY` / `fine_per_day`, cấu hình SMTP)
 - Test liên quan: `tests/test_api.py` (Method `test_06_borrow_and_return_flow`, `test_07_overdue_and_emails`, `test_10_fines_flow`)
 
@@ -323,8 +324,8 @@
   - `id`: Khóa chính (INT, Auto Increment)
   - `borrow_id`: Khóa ngoại -> `borrows(id)` (UNIQUE, `ON DELETE SET NULL`)
   - `member_id`: Khóa ngoại -> `members(id)` (`ON DELETE SET NULL`)
-  - `member_name`, `book_title`: snapshot thông tin tại thời điểm lập phiếu
-  - `due_date`, `fine_amount`: hạn trả và số tiền phạt
+  - `member_name`, `member_email`, `book_title`: snapshot thông tin độc giả & sách tại thời điểm lập/đồng bộ phiếu
+  - `due_date`, `overdue_days`, `fine_amount`: hạn trả, số ngày quá hạn và số tiền phạt
   - `status`: `unpaid` / `paid` / `cancelled`
   - `paid_at`, `paid_by`, `note`, `created_at`: thông tin thu/hủy và thời gian
 - **Bảng `books`**: Tự động trừ/cộng cột `available`.
@@ -346,7 +347,7 @@
 #### a. Chức năng đảm nhiệm
 - **Tổng quan Dashboard (`GET /api/dashboard`)**:
   - Thống kê các chỉ số thời gian thực: Tổng đầu sách, tổng số lượng sách, sách sẵn có, sách đang mượn, tổng bạn đọc, tổng phiếu mượn.
-  - Danh sách 8 giao dịch mượn/trả gần nhất (`BorrowModel.get_recent(limit=8)`).
+  - Danh sách 8 giao dịch mượn/trả gần nhất (trong `ReportModel.dashboard()`).
 - **Báo cáo & Phân tích (`GET /api/reports`)**:
   - KPIs hoạt động thư viện.
   - Top sách được mượn nhiều nhất (mặc định `limit=10`).
@@ -365,10 +366,10 @@
 [Client] ──> GET /api/dashboard
    │
    ▼
-[routers/analytics.py] ──> [models/report.py, models/borrow.py]
+[routers/analytics.py] ──> [models/report.py: ReportModel.dashboard()]
    │
-   ├── Query 1: Tổng hợp số liệu books, members, borrows (ReportModel.get_dashboard_counts)
-   └── Query 2: BorrowModel.get_recent(8) (8 giao dịch gần nhất)
+   ├── Query 1: Tổng hợp số liệu `books`, `members`, `borrows`
+   └── Query 2: Lấy 8 giao dịch mượn/trả gần nhất kèm `display_status`
    │
    ▼
 [Trả JSON tổng hợp cho Client hiển thị biểu đồ]
@@ -382,8 +383,8 @@
 
 #### d. Bảng DB liên quan
 - **Truy vấn tổng hợp trên tất cả các bảng**:
-  - `books`, `categories`, `members`, `borrows`, `users`.
-  - Áp dụng kỹ thuật SQL nâng cao: `COUNT()`, `SUM()`, `GROUP BY`, `ORDER BY ... DESC LIMIT 10`, `DATEDIFF()`.
+  - `books`, `categories`, `members`, `borrows`, `fine_receipts`, `users`.
+  - Áp dụng kỹ thuật SQL tổng hợp: `COUNT()`, `SUM()`, `COALESCE()`, `GROUP BY`, `ORDER BY ... DESC LIMIT`.
 
 #### e. Cần học gì & Học ở đâu?
 - **Kiến thức cần học**:

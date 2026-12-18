@@ -52,8 +52,5 @@ class EmailReminderRequest(BaseModel):
     due_date: str
     fine: Optional[int] = None
 
-class FinePayRequest(BaseModel):
-    note: Optional[str] = None
-
-class FineCancelRequest(BaseModel):
+class FineActionRequest(BaseModel):
     note: Optional[str] = None

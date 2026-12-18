@@ -1,9 +1,5 @@
-from datetime import date, datetime
-from backend.core import BORROW_SELECT, display_status
-
-
-def _parse_date(val):
-    return datetime.strptime(val, "%Y-%m-%d").date() if isinstance(val, str) else val
+from datetime import date
+from backend.core import BORROW_SELECT, display_status, parse_date
 
 
 def _format_borrows(rows: list[dict]) -> list[dict]:
@@ -64,7 +60,7 @@ class BorrowModel:
         )
         items, total_fine = [], 0
         for r in rows:
-            over = (today - _parse_date(r["due_date"])).days
+            over = (today - parse_date(r["due_date"])).days
             fine = over * fine_per_day
             total_fine += fine
             items.append({"id": r["id"], "name": r["name"], "email": r["email"], "title": r["title"], "due_date": str(r["due_date"]), "overdue_days": over, "fine_amount": fine})

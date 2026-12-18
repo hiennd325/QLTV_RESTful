@@ -2,14 +2,13 @@ import os, uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from backend.core import get_db
+from backend.core import UPLOAD_DIR, get_db
 from backend.routers.auth_users import auth_router, users_router
 from backend.routers.catalog import books_router, categories_router, members_router
 from backend.routers.circulation import borrows_router, overdue_router
 from backend.routers.fines import fines_router
 from backend.routers.analytics import dashboard_router, reports_router
 
-UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
 os.makedirs(os.path.join(UPLOAD_DIR, "covers"), exist_ok=True)
 
 app = FastAPI(title="LibMaster RESTful API", version="2.0.0", docs_url="/docs", redoc_url="/redoc")

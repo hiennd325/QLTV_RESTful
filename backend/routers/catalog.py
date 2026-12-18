@@ -1,7 +1,7 @@
 import os, shutil, uuid
 from typing import Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
-from backend.core import get_current_user, get_db, handle_500, ok
+from backend.core import UPLOAD_DIR, get_current_user, get_db, handle_500, ok
 from backend.database import Database
 from backend.models import BookModel, CategoryModel, MemberModel
 from backend.schemas import BookCreate, CategoryCreate, MemberCreate
@@ -12,7 +12,7 @@ books_router = APIRouter(prefix="/api/books", tags=["Books"], dependencies=_AUTH
 members_router = APIRouter(prefix="/api/members", tags=["Members"], dependencies=_AUTH)
 
 ALLOWED_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
-COVER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "uploads", "covers")
+COVER_DIR = os.path.join(UPLOAD_DIR, "covers")
 
 # --- Categories ---
 @categories_router.get("")

@@ -2,8 +2,8 @@ import tkinter as tk
 from tkinter import messagebox
 import customtkinter as ctk
 
-from client.theme import THEME, RADIUS
-from client.widgets import BaseViewMixin, CARD_OPTS, INP_KW, build_header, build_table_card, build_treeview, fill_tree, make_button, resolve_ctrl, selected_row
+from client.theme import THEME
+from client.widgets import BaseViewMixin, CARD_OPTS, INP_KW, build_header, build_table_card, fill_tree, make_button, resolve_ctrl, selected_row, show_table_dialog
 
 
 class MembersView(BaseViewMixin, ctk.CTkFrame):
@@ -57,24 +57,21 @@ class MembersView(BaseViewMixin, ctk.CTkFrame):
         if not borrow_ctrl:
             return
 
-        win = ctk.CTkToplevel(self)
-        win.title(f"Lịch Sử Mượn Trả — Độc Giả #{m_id}: {m_name}")
-        win.geometry("700x420")
-        win.grab_set()
-        ctk.CTkLabel(win, text=f"Lịch Sử Mượn Trả: {m_name}", font=ctk.CTkFont(size=16, weight="bold"), text_color=THEME["text_primary"]).pack(anchor="w", padx=16, pady=12)
-
-        tbl_f = ctk.CTkFrame(win, fg_color=THEME["card_bg"], corner_radius=RADIUS["card"])
-        tbl_f.pack(fill="both", expand=True, padx=16, pady=(0, 16))
-        tree_box, tree = build_treeview(tbl_f, [
-            ("id", "Mã", 50, "center"), ("book", "Tên Sách", 200, "w"), ("borrow_date", "Ngày Mượn", 90, "center"),
-            ("due_date", "Hạn Trả", 90, "center"), ("return_date", "Ngày Trả", 90, "center"),
-            ("status", "Trạng Thái", 90, "center"), ("fine", "Phạt", 70, "center"),
-        ])
-        tree_box.pack(fill="both", expand=True, padx=10, pady=10)
-        fill_tree(tree, [
-            (h["id"], h["book_title"], h["borrow_date"], h["due_date"], h["return_date"] or "-", h["display_status"], f"{h.get('fine_amount', 0):,}đ")
-            for h in borrow_ctrl.get_borrows_by_member(m_id)
-        ])
+        show_table_dialog(
+            self,
+            f"Lịch Sử Mượn Trả — Độc Giả #{m_id}: {m_name}",
+            [
+                ("id", "Mã", 50, "center"), ("book", "Tên Sách", 200, "w"), ("borrow_date", "Ngày Mượn", 90, "center"),
+                ("due_date", "Hạn Trả", 90, "center"), ("return_date", "Ngày Trả", 90, "center"),
+                ("status", "Trạng Thái", 90, "center"), ("fine", "Phạt", 70, "center"),
+            ],
+            [
+                (h["id"], h["book_title"], h["borrow_date"], h["due_date"], h["return_date"] or "-", h["display_status"], f"{h.get('fine_amount', 0):,}đ")
+                for h in borrow_ctrl.get_borrows_by_member(m_id)
+            ],
+            geometry="700x420",
+            header=f"Lịch Sử Mượn Trả: {m_name}",
+        )
 
     def delete_member(self):
         v = selected_row(self.tree, "Vui lòng chọn độc giả cần xóa.")
